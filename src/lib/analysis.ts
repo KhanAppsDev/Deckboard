@@ -39,47 +39,51 @@ export function blockFactor(c: Card): number {
 }
 
 export const TAGS: TagDef[] = [
-  // Attacking
-  { id: 'evasion', axis: 'atk', label: 'Evasion', weight: 1.5, test: (c) => isCreature(c) && hasEvasion(c) },
-  { id: 'haste', axis: 'atk', label: 'Haste', weight: 1, test: (c, o) => kw(c, 'haste') || /have haste|gains? haste/.test(o) },
-  { id: 'strike', axis: 'atk', label: 'First/double strike', weight: 1, test: (c, o) => kw(c, 'double strike') || kw(c, 'first strike') || /gains? (double|first) strike/.test(o) },
-  { id: 'beater', axis: 'atk', label: 'Big attacker', weight: 1.5, test: (c) => isCreature(c) && num(c.power) >= 4 },
-  { id: 'aggro-stats', axis: 'atk', label: 'Aggressive stats', weight: 1, test: (c) => isCreature(c) && num(c.power) > num(c.toughness) },
-  { id: 'pump', axis: 'atk', label: 'Pump / anthem', weight: 1.25, test: (_c, o) => /(gets?|get) \+\d+\/\+\d+|\+1\/\+1 counter/.test(o) && !/-\d+\/-\d+/.test(o) },
-  { id: 'attack-trigger', axis: 'atk', label: 'Attack trigger', weight: 1, test: (_c, o) => /whenever [^.]*attacks|battle cry|exalted|myriad/.test(o) && !/attacks you/.test(o) },
+  // Attacking (DPS): damage, mill and life loss all hurt a horde
+  { id: 'evasion', axis: 'atk', label: 'Evasive attacker', weight: 1.5, test: (c) => isCreature(c) && hasEvasion(c) },
+  { id: 'beater', axis: 'atk', label: 'Big attacker', weight: 1, test: (c) => isCreature(c) && num(c.power) >= 4 },
+  { id: 'pump', axis: 'atk', label: 'Pump / anthem', weight: 1, test: (_c, o) => /creatures you control get \+\d|(gets?|get) \+\d+\/\+\d+|double strike/.test(o) && !/-\d+\/-\d+/.test(o) },
+  { id: 'gear', axis: 'atk', label: 'Equipment / aura', weight: 1, test: (c, o) => c.subtypes.includes('Equipment') || /equipped creature gets \+/.test(o) },
+  { id: 'attack-trigger', axis: 'atk', label: 'Attack / combat-damage trigger', weight: 1, test: (_c, o) => /whenever [^.]*(attacks|deals combat damage to a player)/.test(o) && !/attacks you/.test(o) },
   { id: 'extra-combat', axis: 'atk', label: 'Extra combat', weight: 2, test: (_c, o) => /additional combat/.test(o) },
-  { id: 'burn-face', axis: 'atk', label: 'Direct damage', weight: 1, test: (_c, o) => /damage to (any target|each opponent|target player|target opponent)/.test(o) },
+  { id: 'burn-face', axis: 'atk', label: 'Direct damage', weight: 1.5, test: (_c, o) => /damage to (any target|each opponent|target player|target opponent|that player|defending player|each player)/.test(o) },
+  { id: 'mill', axis: 'atk', label: 'Mill', weight: 1.5, test: (_c, o) => /(player|opponent)s? mills?|mills? (that|those|target) |(each|target) (player|opponent)[^.]*mills?/.test(o) && !/^you mill|you may mill/.test(o) },
+  { id: 'drain', axis: 'atk', label: 'Life loss', weight: 1.5, test: (_c, o) => /(each opponent|target (player|opponent)|that player|defending player|each other player|opponent) loses? (\d+|x|that much|life)/.test(o) },
 
-  // Supporting
-  { id: 'ramp', axis: 'sup', label: 'Ramp', weight: 1.25, test: (c, o) => !c.types.includes('Land') && (/add \{|add one mana|add (two|three) mana|treasure token/.test(o) || /search your library for [^.]*land/.test(o)) },
-  { id: 'draw', axis: 'sup', label: 'Card draw', weight: 1.5, test: (_c, o) => /draws? (a|an|one|two|three|four|x|that many) cards?|draw cards equal/.test(o) },
-  { id: 'tutor', axis: 'sup', label: 'Tutor', weight: 1, test: (_c, o) => /search your library for (a|an|up to)/.test(o) && !/basic land|land card/.test(o) },
-  { id: 'tokens', axis: 'sup', label: 'Makes tokens', weight: 1.25, test: (_c, o) => /create[s]? [^.]*token/.test(o) && !/treasure token/.test(o) },
-  { id: 'gear', axis: 'sup', label: 'Equipment / aura', weight: 1, test: (c, o) => c.subtypes.includes('Equipment') || (c.subtypes.includes('Aura') && /enchanted creature (gets|has)/.test(o)) },
-  { id: 'team', axis: 'sup', label: 'Helps teammates', weight: 1.5, test: (_c, o) => /(each player|target player|each other player|your teammates?|each ally)[^.]*(draws?|gains?|untaps?|creates?|puts?|searches)/.test(o) },
-  { id: 'recursion', axis: 'sup', label: 'Recursion', weight: 1, test: (_c, o) => /return [^.]*from (your|a|their) graveyard/.test(o) },
-  { id: 'untap', axis: 'sup', label: 'Untap / tap-for-value', weight: 0.5, test: (_c, o) => /untap target/.test(o) },
+  // Controlling: answers, best when they hit many creatures at once
+  {
+    id: 'wipe', axis: 'ctl', label: 'Mass removal', weight: 4,
+    test: (c, o) =>
+      c.keywords.includes('overload') ||
+      /(destroy|exile|return|tap) (all|each)( other)? (non\w+ )?(creatures?|nonland permanents|permanents)|(all|each)( other)? creatures?[^.]{0,40} gets? -\d|creatures (your opponents control|you don't control|enchanted player controls|target (player|opponent) controls|that player controls) gets? -\d|damage to (each|all)( other)? creatures?|damage to each (opponent and each )?creature|and each other creature|overload|radiance|divided as you choose|each opponent sacrifices|(destroy|exile|tap|return|damage to|sacrifices?) (up to (two|three|four|five|x)|any number of) target creatures|(up to (two|three|four|five|x)|any number of) target creatures[^.]*(get -|can't block|can't attack|deals? damage)/.test(o),
+  },
+  { id: 'removal', axis: 'ctl', label: 'Targeted removal', weight: 1.5, test: (_c, o) => /(destroy|exile) target (creature|permanent|nonland|artifact|enchantment|attacking|tapped|nontoken)|damage to (any target|target creature)|target creature [^.]*gets -\d|fights? (target|another|up to)|put target creature on (top|the bottom)|enchanted (creature|permanent)[^.]*(gets -\d|loses all|can't block|can't attack|base power and toughness 0)/.test(o) },
+  { id: 'engine', axis: 'ctl', label: 'Repeatable removal', weight: 2, test: (_c, o) => /(\{t\}|whenever)[^.]*(deals? \d+ damage to (any target|target creature|each creature)|gets? -\d+\/-\d+|destroy target creature)/.test(o) || /whenever[^.]*creatures your opponents control get -/.test(o) },
+  { id: 'edict', axis: 'ctl', label: 'Edict / sacrifice', weight: 1, test: (_c, o) => /(target|each) (player|opponent) sacrifices/.test(o) },
+  { id: 'bounce', axis: 'ctl', label: 'Bounce', weight: 0.75, test: (_c, o) => /return (target|up to|all|each) [^.]*to (its|their) owner'?s'? hand/.test(o) },
+  { id: 'tapdown', axis: 'ctl', label: 'Tap / freeze', weight: 0.75, test: (_c, o) => /tap (target|up to|all)|doesn't untap|don't untap/.test(o) },
+  { id: 'steal', axis: 'ctl', label: 'Steal', weight: 1.5, test: (_c, o) => /gain control of/.test(o) },
+  { id: 'counter', axis: 'ctl', label: 'Counterspell', weight: 0.5, test: (_c, o) => /counter target/.test(o) },
 
-  // Controlling
-  { id: 'removal', axis: 'ctl', label: 'Targeted removal', weight: 2, test: (_c, o) => /(destroy|exile) target (creature|permanent|nonland|artifact|enchantment|planeswalker|attacking|tapped|nontoken)/.test(o) || /damage to (any target|target creature)/.test(o) || /target creature [^.]*gets -\d/.test(o) || /fights? (target|another|up to)/.test(o) },
-  { id: 'wipe', axis: 'ctl', label: 'Board wipe', weight: 3, test: (_c, o) => /(destroy|exile) all|all creatures get -|each creature gets -|damage to each creature|each player sacrifices/.test(o) },
-  { id: 'counter', axis: 'ctl', label: 'Counterspell', weight: 1.5, test: (_c, o) => /counter target/.test(o) },
-  { id: 'tapdown', axis: 'ctl', label: 'Tap / freeze', weight: 1, test: (_c, o) => /tap (target|up to|all)|doesn't untap|don't untap|phase out/.test(o) },
-  { id: 'bounce', axis: 'ctl', label: 'Bounce', weight: 1, test: (_c, o) => /return (target|up to|all|each) [^.]*to (its|their) owner'?s'? hand/.test(o) },
-  { id: 'edict', axis: 'ctl', label: 'Edict / sacrifice', weight: 1.25, test: (_c, o) => /(target|each) (player|opponent) sacrifices/.test(o) },
-  { id: 'stax', axis: 'ctl', label: 'Restriction', weight: 1, test: (_c, o) => /(target|enchanted|creatures|players?|opponents?|spells|each)[^.]*can't (attack|block|cast|be cast|activate)|costs? \{\d\} more|your opponents control enter[^.]*tapped/.test(o) },
-  { id: 'steal', axis: 'ctl', label: 'Steal', weight: 2, test: (_c, o) => /gain control of/.test(o) },
+  // Supporting: helping the other players
+  { id: 'team', axis: 'sup', label: 'Helps teammates', weight: 2, test: (_c, o) => /(each player|target player|each other player|another target player|teammate|each of your opponents and you|you and target)[^.]*(draws?|gains?|adds?|untaps?|creates?|searches|puts?|returns?|may )/.test(o) },
+  { id: 'lifegain', axis: 'sup', label: 'Healing', weight: 1, test: (c, o) => kw(c, 'lifelink') || /gains? (\d+|x|that much) life|gain life/.test(o) },
+  { id: 'fog', axis: 'sup', label: 'Fog', weight: 1.5, test: (_c, o) => /prevent all (combat )?damage/.test(o) },
+  { id: 'protect-other', axis: 'sup', label: 'Protects others', weight: 1, test: (_c, o) => /target (creature|permanent)[^.]* (gains?|gets|have) [^.]*(hexproof|indestructible|protection|shroud)/.test(o) },
+  { id: 'ramp', axis: 'sup', label: 'Ramp', weight: 1, test: (c, o) => !c.types.includes('Land') && (/add \{|add one mana|add (two|three|x) mana|treasure token/.test(o) || /search your library for [^.]*land/.test(o)) },
+  { id: 'draw', axis: 'sup', label: 'Card draw', weight: 1, test: (_c, o) => /draws? (a|an|one|two|three|four|x|that many) cards?/.test(o) },
+  { id: 'tutor', axis: 'sup', label: 'Tutor', weight: 0.75, test: (_c, o) => /search your library for (a|an|up to)/.test(o) && !/land/.test(o) },
+  { id: 'recursion', axis: 'sup', label: 'Recursion', weight: 0.75, test: (_c, o) => /return [^.]*from (your|a|their) graveyard/.test(o) },
 
-  // Defending
+  // Defending (Tank): lots of blockers, or good ones
+  { id: 'tokens', axis: 'def', label: 'Makes blockers', weight: 1.5, test: (_c, o) => /create[s]? [^.]*creature tokens?/.test(o) },
+  { id: 'many-tokens', axis: 'def', label: 'Makes many blockers', weight: 1, test: (_c, o) => /create[s]? (two|three|four|five|x|a number of|that many)[^.]*creature tokens/.test(o) },
   { id: 'wall', axis: 'def', label: 'Blocker body', weight: 1.25, test: (c) => isCreature(c) && (kw(c, 'defender') || num(c.toughness) > num(c.power)) },
   { id: 'tough', axis: 'def', label: 'High toughness', weight: 1, test: (c) => isCreature(c) && num(c.toughness) >= 5 },
   { id: 'reach', axis: 'def', label: 'Reach', weight: 1, test: (c) => kw(c, 'reach') },
   { id: 'vigilance', axis: 'def', label: 'Vigilance', weight: 0.75, test: (c, o) => kw(c, 'vigilance') || /have vigilance/.test(o) },
-  { id: 'lifegain', axis: 'def', label: 'Life gain', weight: 1, test: (c, o) => kw(c, 'lifelink') || /gains? (\d+|x|that much) life|gain life/.test(o) },
-  { id: 'fog', axis: 'def', label: 'Fog', weight: 1.5, test: (_c, o) => /prevent all (combat )?damage/.test(o) },
-  { id: 'protect', axis: 'def', label: 'Protection', weight: 1.25, test: (c, o) => ['hexproof', 'indestructible', 'ward', 'shroud'].some((k) => kw(c, k)) || /protection from|gains? (hexproof|indestructible)|have (hexproof|indestructible)/.test(o) },
+  { id: 'protect', axis: 'def', label: 'Team protection', weight: 1.25, test: (c, o) => kw(c, 'indestructible') || /creatures you control (gain|have|get)[^.]*(indestructible|hexproof|protection)/.test(o) },
   { id: 'deterrent', axis: 'def', label: 'Punishes attackers', weight: 1.25, test: (_c, o) => /attacks you|can't attack( you)?\b|attacking creature[^.]*(gets|deals)|whenever [^.]*blocks/.test(o) },
-  { id: 'flash', axis: 'def', label: 'Flash blocker', weight: 0.5, test: (c) => isCreature(c) && kw(c, 'flash') },
 ];
 
 export const TAG_BY_ID = Object.fromEntries(TAGS.map((t) => [t.id, t]));
@@ -130,6 +134,7 @@ export function cardAxisScore(c: Card, tags: string[], weights: Record<string, n
     const p = num(c.power), tg = num(c.toughness);
     if (Number.isFinite(p)) s.atk += Math.max(0, p) * 0.35;
     if (Number.isFinite(tg)) s.def += Math.max(0, tg) * 0.25;
+    s.def += 0.3; // every body can block
   }
   return s;
 }
@@ -285,6 +290,21 @@ export function scaledScores(stats: Map<string, DeckStats>, decks: Deck[], setti
 
 /** Settings saved before the current difficulty formula get its default weights. */
 export function upgradeSettings<T extends Partial<Settings>>(st: T): T {
-  if ((st.hordeModel ?? 1) >= 2) return st;
-  return { ...st, hordeModel: 2, hordeEvasionWeight: 5, hordeToughnessWeight: 0.25 };
+  let out = st;
+  if ((out.hordeModel ?? 1) < 2) out = { ...out, hordeModel: 2, hordeEvasionWeight: 5, hordeToughnessWeight: 0.25 };
+  if ((out.tagModel ?? 1) < TAG_MODEL) out = { ...out, tagModel: TAG_MODEL, tagWeights: defaultTagWeights() };
+  return out;
+}
+
+/** Bump when the role tags change, so saved weights reset to the new defaults. */
+export const TAG_MODEL = 2;
+
+export const ROLE_NAME: Record<Axis, string> = { atk: 'DPS', sup: 'Support', ctl: 'Control', def: 'Tank' };
+
+/** A player deck's role from its four scores; two roles when they're close. */
+export function deckRole(sc: Record<Axis, number>): { primary: Axis; secondary?: Axis; label: string } {
+  const sorted = (Object.keys(sc) as Axis[]).sort((a, b) => sc[b] - sc[a]);
+  const [a, b] = sorted;
+  const close = sc[a] - sc[b] <= 8;
+  return { primary: a, secondary: close ? b : undefined, label: close ? `${ROLE_NAME[a]} / ${ROLE_NAME[b]}` : ROLE_NAME[a] };
 }

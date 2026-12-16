@@ -3,7 +3,7 @@ import * as DM from '@radix-ui/react-dropdown-menu';
 import type { Card, DB, Deck, GroupBy, OrderBy, ViewMode } from '../lib/types';
 import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
-import { cardAxisScore, cardTags, type DeckStats } from '../lib/analysis';
+import { cardAxisScore, cardTags, deckRole, type DeckStats } from '../lib/analysis';
 import { groupRows, type Row } from '../lib/sort';
 import { colorVar, makePlaceholder, tokenStats } from '../lib/cardutil';
 import { CardTile, ManaCost, hoverProps } from './bits';
@@ -175,6 +175,7 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
             </span>
             <span className="font-mono">{st.total} cards</span>
             {st.unknown > 0 && <span className="text-atk">· {st.unknown} unknown</span>}
+            {!isHorde && st.nonland > 0 && <RoleBadge sc={sc} />}
             {matchCount != null && <span className="text-accent font-mono">· {matchCount} match</span>}
           </div>
         </button>
@@ -261,4 +262,18 @@ export function deckTint(st: DeckStats): React.CSSProperties {
     background: `linear-gradient(180deg, ${mix(first[0], 16)} 0%, ${mix(two ? second[0] : first[0], two ? 14 : 7)} 100%)`,
     borderColor: mix(first[0], 35),
   };
+}
+
+const ROLE_COLOR = { atk: 'var(--atk)', sup: 'var(--sup)', ctl: 'var(--ctl)', def: 'var(--def)' } as const;
+export function RoleBadge({ sc, big }: { sc: Record<'atk' | 'sup' | 'ctl' | 'def', number>; big?: boolean }) {
+  const r = deckRole(sc);
+  return (
+    <span
+      title="Role, from the deck's highest score"
+      className={'uppercase tracking-[0.08em] font-semibold rounded-sm ' + (big ? 'text-[11px] px-1.5 py-0.5' : 'text-[9.5px] px-1')}
+      style={{ color: ROLE_COLOR[r.primary], background: `color-mix(in srgb, ${ROLE_COLOR[r.primary]} 16%, transparent)` }}
+    >
+      {r.label}
+    </span>
+  );
 }

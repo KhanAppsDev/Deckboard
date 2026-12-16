@@ -3,7 +3,7 @@ import type { Card, Deck } from '../lib/types';
 import { AXES, AXIS_LABEL } from '../lib/types';
 import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
-import { cardTags, type DeckStats } from '../lib/analysis';
+import { cardTags, deckRole, type DeckStats } from '../lib/analysis';
 import { OverlayRadar, deckColor } from './charts';
 import { ManaCost, hoverProps } from './bits';
 import { colorVar, primaryType } from '../lib/cardutil';
@@ -105,6 +105,7 @@ export function AnalysisView({ decks }: { decks: Deck[] }) {
                       <span className="w-2 h-2 rounded-full" style={{ background: deckColor(allIdx.get(d.id)!) }} />
                       {d.name}
                       {d.kind === 'horde' && st.horde && <span className="text-mute text-[11px]">· {st.horde.tier}</span>}
+                      {d.kind === 'player' && scores.get(d.id) && <span className="text-mute text-[11px]">· {deckRole(scores.get(d.id)!).label}</span>}
                     </button>
                   </td>
                   {cols.map((c) => {

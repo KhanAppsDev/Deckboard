@@ -50,6 +50,11 @@ interface Remote {
   meta: string;
 }
 
+function mergeSettings(local: DB['settings'], remote: DocumentData): DB['settings'] {
+  const up = upgradeSettings({ ...remote });
+  return { ...local, ...up, tagWeights: { ...local.tagWeights, ...(up.tagWeights ?? {}) } };
+}
+
 /* ---------- first sign-in: combine this device's data with the cloud copy ---------- */
 function mergeDB(local: DB, rDecks: (Deck & { order: number })[], rCards: Card[], rMeta: DocumentData | null): DB {
   if (!rDecks.length && !rCards.length && !rMeta) return local;
@@ -74,7 +79,7 @@ function mergeDB(local: DB, rDecks: (Deck & { order: number })[], rCards: Card[]
     decks: [...decks.values()],
     cards,
     overrides: { ...local.overrides, ...(rMeta?.overrides ?? {}) },
-    settings: rMeta?.settings ? { ...local.settings, ...upgradeSettings(rMeta.settings), tagWeights: { ...local.settings.tagWeights, ...(rMeta.settings.tagWeights ?? {}) } } : local.settings,
+    settings: rMeta?.settings ? mergeSettings(local.settings, rMeta.settings) : local.settings,
   };
 }
 
@@ -213,7 +218,7 @@ export function useCloudSync(db: DB, setDb: (fn: (d: DB) => DB) => void, ready: 
             if (s === r.meta) return;
             r.meta = s;
             const m = snap.data();
-            setDb((cur) => ({ ...cur, overrides: m.overrides ?? cur.overrides, settings: { ...cur.settings, ...upgradeSettings(m.settings ?? {}) } }));
+            setDb((cur) => ({ ...cur, overrides: m.overrides ?? cur.overrides, settings: mergeSettings(cur.settings, m.settings ?? {}) }));
           },
           () => setStatus('error'),
         ),
@@ -365,7 +370,7 @@ export function watchPublicBoard(uid: string, onData: (fn: (d: DB) => DB) => voi
       doc(fs, 'users', uid, 'meta', 'main'),
       (snap) => {
         const m = snap.data();
-        if (m) onData((cur) => ({ ...cur, overrides: m.overrides ?? {}, settings: { ...cur.settings, ...upgradeSettings(m.settings ?? {}) } }));
+        if (m) onData((cur) => ({ ...cur, overrides: m.overrides ?? {}, settings: mergeSettings(cur.settings, m.settings ?? {}) }));
       },
       fail,
     ),

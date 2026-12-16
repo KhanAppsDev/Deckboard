@@ -7,7 +7,7 @@ import { useUI } from '../lib/ui';
 import { TAGS, autoTags, cardAxisScore, cardTags } from '../lib/analysis';
 import { AxisBars, CurveChart, HordeMeter, MiniRadar } from './charts';
 import { CardFace, ManaCost, OracleText, hoverProps } from './bits';
-import { buildRows } from './Board';
+import { buildRows, RoleBadge } from './Board';
 import { mainRole } from '../lib/sort';
 
 function Side({ open, onClose, children, width = 520 }: { open: boolean; onClose: () => void; children: React.ReactNode; width?: number }) {
@@ -45,6 +45,7 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
           <div className="flex items-start justify-between gap-3">
             <div>
               <Drawer.Title className="font-display text-2xl font-semibold leading-tight">{deck.name}</Drawer.Title>
+              {deck.kind === 'player' && <div className="mt-1"><RoleBadge sc={sc} big /></div>}
               <Drawer.Description className="text-mute text-[12px] mt-0.5">
                 {deck.kind === 'horde' ? 'Horde' : 'Player'} deck · {st.total} cards · avg mana value {st.avgMv.toFixed(2)}
               </Drawer.Description>

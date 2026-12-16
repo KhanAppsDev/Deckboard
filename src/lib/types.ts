@@ -1,10 +1,10 @@
 export type Axis = 'atk' | 'sup' | 'ctl' | 'def';
 export const AXES: Axis[] = ['atk', 'sup', 'ctl', 'def'];
 export const AXIS_LABEL: Record<Axis, string> = {
-  atk: 'Attacking',
-  sup: 'Supporting',
-  ctl: 'Controlling',
-  def: 'Defending',
+  atk: 'DPS',
+  sup: 'Support',
+  ctl: 'Control',
+  def: 'Tank',
 };
 
 export interface Card {
@@ -69,7 +69,8 @@ export interface TagOverride {
 
 export interface Settings {
   tagWeights: Record<string, number>;
-  hordeModel?: number; // bumped when the difficulty formula changes, to reset its weights
+  hordeModel?: number;
+  tagModel?: number; // bumped when the difficulty formula changes, to reset its weights
   hordeEvasionWeight: number;
   hordeToughnessWeight: number;
   hordeExtraKeywords: string[];

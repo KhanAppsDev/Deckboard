@@ -128,7 +128,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
               <h3 className="label">Role tag weights</h3>
               <button className="text-[11.5px] text-mute hover:text-accent" onClick={() => updateSettings({ tagWeights: defaultSettings().tagWeights })}>Reset weights</button>
             </div>
-            <p className="text-[11.5px] text-mute mb-2">Each tag a card has adds its weight to that axis. Creatures also add 0.35 × power to Attacking and 0.25 × toughness to Defending. Totals are averaged per 10 non-land cards.</p>
+            <p className="text-[11.5px] text-mute mb-2">Each tag a card has adds its weight to that axis. Creatures also add 0.35 × power to DPS, and 0.25 × toughness + 0.3 per body to Tank. Totals are averaged per 10 non-land cards.</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {AXES.map((a) => (
                 <div key={a} className="rounded-md border border-line bg-bg p-2.5">
