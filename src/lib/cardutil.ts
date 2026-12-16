@@ -165,3 +165,8 @@ export function showsScan(c: Pick<Card, 'imageSmall' | 'edited'>): boolean {
   if (!c.imageSmall) return false;
   return !(c.edited && c.imageSmall.includes('cards.scryfall.io'));
 }
+
+/** A horde deck's "How to Play" cover as a picture-only card, so it can use the hover preview. */
+export function coverCard(name: string, image: string): Card {
+  return { key: 'cover:' + name, name, manaCost: '', cmc: 0, typeLine: 'How to Play', types: [], subtypes: [], supertypes: [], oracle: '', keywords: [], colors: [], colorIdentity: [], imageSmall: image, imageNormal: image, isCustom: true };
+}

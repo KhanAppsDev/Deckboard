@@ -5,7 +5,7 @@ import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
 import { cardAxisScore, cardTags, deckRole, type DeckStats } from '../lib/analysis';
 import { groupRows, type Row } from '../lib/sort';
-import { colorVar, makePlaceholder, tokenStats } from '../lib/cardutil';
+import { colorVar, coverCard, makePlaceholder, tokenStats } from '../lib/cardutil';
 import { CardTile, ManaCost, hoverProps } from './bits';
 import { HordeMeter, MiniCurve, MiniRadar, CurveChart } from './charts';
 import { RoleScores } from './RoleScores';
@@ -183,7 +183,7 @@ function DeckHeader({ deck, st, sc, matchCount, view, compact }: { deck: Deck; s
   return (
     <header className="shrink-0 p-2.5 border-b border-line rounded-t-md">
       <div className="flex items-start gap-1">
-        <button className="flex-1 min-w-0 text-left" onClick={() => openDeck(deck.id)} title="Open deck analysis">
+        <button className="flex-1 min-w-0 text-left" onClick={() => openDeck(deck.id)} title={deck.cover ? undefined : 'Open deck analysis'} {...(deck.cover ? hoverProps(coverCard(deck.name, deck.cover)) : {})}>
           <h3 className="font-display text-[16px] font-semibold leading-tight truncate hover:text-accent">{deck.name}</h3>
           {/* one line for every deck: [role or HORDE] · N cards · extras */}
           <div className="flex items-center gap-x-1.5 mt-0.5 text-[11px] text-mute whitespace-nowrap overflow-hidden">

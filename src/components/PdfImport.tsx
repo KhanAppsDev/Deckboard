@@ -15,7 +15,7 @@ const confColor = (s: number) => (s >= 0.85 ? 'var(--sup)' : s >= 0.6 ? 'var(--a
 const confWord = (s: number) => (s >= 0.85 ? 'sure' : s >= 0.6 ? 'likely' : 'guess');
 
 export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: string | null; onClose: () => void }) {
-  const { db, upsertCard } = useStore();
+  const { db, upsertCard, patchDeck, updateSettings } = useStore();
   const [stage, setStage] = useState<Stage>({ kind: 'pick' });
   const [fileName, setFileName] = useState('');
   const [scans, setScans] = useState<Scan[]>([]);
@@ -48,7 +48,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
   // re-match whenever the target deck changes
   useEffect(() => {
     if (stage.kind !== 'review' || !deck) return;
-    setPlans(plan(readings, groups, cards));
+    setPlans(plan(readings, groups, cards, db.decks, db));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 
@@ -85,7 +85,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
       setDeckFit(fits);
       setTarget(pick);
       const d = db.decks.find((x) => x.id === pick);
-      setPlans(d ? plan(rd, g, deckCards(d, db)) : []);
+      setPlans(plan(rd, g, d ? deckCards(d, db) : [], db.decks, db));
       setStage({ kind: 'review' });
     } catch (e: any) {
       console.error(e);
@@ -115,14 +115,25 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
     basic: plans.filter((p) => p.kind === 'basic').length,
     none: plans.filter((p) => p.kind === 'none').length,
     check: plans.filter((p) => needsCheck(p)).length,
-    use: plans.filter((p) => p.use && p.match).length,
+    use: plans.filter((p) => p.use && (p.match || (p.kind === 'cover' && p.coverDeck) || p.kind === 'rules')).length,
+    covers: plans.filter((p) => p.kind === 'cover' || p.kind === 'rules').length,
   };
   const dupes = new Map<string, number>();
   plans.forEach((p) => p.match && dupes.set(p.match, (dupes.get(p.match) ?? 0) + 1));
 
   function apply() {
-    let n = 0;
+    let n = 0, covers = 0;
     for (const p of plans) {
+      if (p.use && p.kind === 'cover' && p.coverDeck) {
+        patchDeck(p.coverDeck, { cover: cardImages(scans[p.scan]).cover });
+        covers++;
+        continue;
+      }
+      if (p.use && p.kind === 'rules') {
+        updateSettings({ rulesCard: cardImages(scans[p.scan]).cover });
+        covers++;
+        continue;
+      }
       if (!p.use || !p.match) continue;
       const orig = byKey.get(p.match);
       if (!orig) continue;
@@ -156,7 +167,8 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
       upsertCard(card, orig.key);
       n++;
     }
-    toast.success(`Updated ${n} card${n === 1 ? '' : 's'} in ${deck?.name ?? 'your deck'}`, { description: 'Mana costs were kept from the original cards. Open a card and choose Edit card to change one.' });
+    const parts = [n ? `${n} card${n === 1 ? '' : 's'} in ${deck?.name ?? 'your deck'}` : '', covers ? `${covers} How to Play card${covers === 1 ? '' : 's'}` : ''].filter(Boolean);
+    toast.success(`Updated ${parts.join(' and ')}`, n ? { description: 'Mana costs were kept from the original cards. Open a card and choose Edit card to change one.' } : undefined);
     onClose();
   }
 
@@ -256,6 +268,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
                 <span className="text-mute sm:ml-auto">
                   {counts.edited} edited · {counts.same} unchanged{counts.basic ? ` · ${counts.basic} basic lands` : ''}
                   {counts.none ? ` · ${counts.none} unmatched` : ''}
+                  {counts.covers ? ` · ${counts.covers} How to Play` : ''}
                 </span>
               </div>
 
@@ -266,6 +279,8 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
                     p={p}
                     scan={scans[p.scan]}
                     cards={cards}
+                    hordes={db.decks.filter((d) => d.kind === 'horde')}
+                    onCover={(id) => update(p.scan, (x) => ({ ...x, coverDeck: id, use: !!id }))}
                     orig={byKey.get(p.match ?? '')}
                     dupe={!!p.match && (dupes.get(p.match) ?? 0) > 1}
                     open={openRow === p.scan}
@@ -296,12 +311,13 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
 }
 
 function needsCheck(p: Plan) {
-  if (p.kind === 'basic') return false;
+  if (p.kind === 'basic' || p.kind === 'rules') return false;
+  if (p.kind === 'cover') return !p.coverDeck;
   return !p.match || confidence(p) < 0.85;
 }
 
-function Row({ p, scan, cards, orig, dupe, open, toggle, onMatch, onUse, onEdit }: {
-  p: Plan; scan: Scan; cards: Card[]; orig?: Card; dupe: boolean; open: boolean; toggle: () => void;
+function Row({ p, scan, cards, hordes, onCover, orig, dupe, open, toggle, onMatch, onUse, onEdit }: {
+  p: Plan; scan: Scan; cards: Card[]; hordes: { id: string; name: string }[]; onCover: (id: string | null) => void; orig?: Card; dupe: boolean; open: boolean; toggle: () => void;
   onMatch: (k: string | null) => void; onUse: (u: boolean) => void; onEdit: (patch: Partial<Reading>) => void;
 }) {
   const conf = confidence(p);
@@ -310,7 +326,7 @@ function Row({ p, scan, cards, orig, dupe, open, toggle, onMatch, onUse, onEdit 
   const suggested = new Set(p.guesses.map((x) => x.key));
   const others = cards.filter((c) => !suggested.has(c.key)).sort((a, b) => a.name.localeCompare(b.name));
   const status =
-    p.kind === 'basic' ? 'Basic land, skipped' : p.kind === 'none' ? 'No match: pick a card or leave it out' : p.kind === 'same' ? 'Same as the original' : `Changed: ${p.changes.join(', ')}`;
+    p.kind === 'cover' ? 'Horde cover card: shows when you hover the horde deck' : p.kind === 'rules' ? 'General rules card: shows under How to Play' : p.kind === 'basic' ? 'Basic land, skipped' : p.kind === 'none' ? 'No match: pick a card or leave it out' : p.kind === 'same' ? 'Same as the original' : `Changed: ${p.changes.join(', ')}`;
 
   return (
     <div className="border-b border-line py-2.5" data-testid="pdf-row">
@@ -327,7 +343,19 @@ function Row({ p, scan, cards, orig, dupe, open, toggle, onMatch, onUse, onEdit 
           <div className="text-[11.5px] mt-0.5" style={{ color: p.kind === 'edited' ? 'var(--accent)' : 'var(--mute)' }}>{status}</div>
         </div>
         <div className="min-w-0 col-start-2 sm:col-start-auto">
-          {p.kind !== 'basic' && (
+          {p.kind === 'cover' && (
+            <div className="flex items-center gap-2">
+              <span className="text-mute shrink-0">→</span>
+              <select className="select min-w-0 flex-1" value={p.coverDeck ?? ''} onChange={(e) => onCover(e.target.value || null)} data-testid="pdf-cover">
+                <option value="">— pick a horde deck —</option>
+                {hordes.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          {p.kind === 'rules' && <span className="text-mute text-[12.5px]">→ How to Play (all hordes)</span>}
+          {p.kind !== 'basic' && p.kind !== 'cover' && p.kind !== 'rules' && (
             <>
               <div className="flex items-center gap-2">
                 <span className="text-mute shrink-0">→</span>
@@ -364,8 +392,8 @@ function Row({ p, scan, cards, orig, dupe, open, toggle, onMatch, onUse, onEdit 
           )}
         </div>
         <label className="flex items-center gap-1.5 text-[12.5px] col-start-2 sm:col-start-auto justify-self-start sm:justify-self-end cursor-pointer whitespace-nowrap">
-          <input type="checkbox" className="accent-[var(--accent)] w-4 h-4" checked={p.use} disabled={!p.match || p.kind === 'basic'} onChange={(e) => onUse(e.target.checked)} data-testid="pdf-use" />
-          {p.kind === 'same' ? 'Use my picture' : 'Apply'}
+          <input type="checkbox" className="accent-[var(--accent)] w-4 h-4" checked={p.use} disabled={p.kind === 'basic' || (p.kind === 'cover' ? !p.coverDeck : p.kind !== 'rules' && !p.match)} onChange={(e) => onUse(e.target.checked)} data-testid="pdf-use" />
+          {p.kind === 'same' ? 'Use my picture' : p.kind === 'cover' || p.kind === 'rules' ? 'Save' : 'Apply'}
         </label>
       </div>
       {open && <Detail p={p} scan={scan} orig={orig} onEdit={onEdit} />}

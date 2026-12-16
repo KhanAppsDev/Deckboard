@@ -219,7 +219,7 @@ export async function makeReader(onProgress?: (msg: string) => void): Promise<Re
       const t = await rec(cv, FRAME.title, '7');
       const looksWord = (w: string) => /[aeiouyAEIOUY0-9]/.test(w) && /^[A-Za-z0-9,'’!?&.:"“”()-]+$/.test(w) && !/^[a-z]{1,2}$/.test(w);
       const words = (t.words ?? [])
-        .map((w: any) => ({ ...w, text: w.text.replace(/^[^A-Za-z0-9"“]+|[^A-Za-z0-9!?)'’,]+$/g, '') }))
+        .map((w: any) => ({ ...w, text: w.text.replace(/^[^A-Za-z0-9"“]+|[^A-Za-z0-9!?)'’,:]+$/g, '') }))
         .filter((w: any) => w.text)
         .sort((a: any, b: any) => a.bbox.x0 - b.bbox.x0)
         .reduce((out: any[], w: any) => {
@@ -468,6 +468,34 @@ export function fit(r: Reading, c: Card): Guess {
 
 const splitTypes = (tl: string) => tl.split(/\s+[—-]\s+/)[0].split(' ').filter((w) => ['Artifact', 'Creature', 'Enchantment', 'Instant', 'Sorcery', 'Land', 'Planeswalker', 'Battle'].includes(w));
 
+/** "How to Play" cards: a horde's cover ("Horde: Swarming Chaos") or the general rules card ("Horde MtG"). */
+export function coverKind(r: Reading): 'cover' | 'rules' | null {
+  if (!/how\s*to\s*play/i.test(r.typeLine + ' ' + r.name)) return null;
+  // the general card is just "Horde MtG"; a horde's own cover is "Horde: <its name>"
+  return /^horde\s*:?\s*(mtg)?\s*$/i.test(r.name) || !/^horde\b/i.test(r.name) ? 'rules' : 'cover';
+}
+
+/** Which horde deck a cover belongs to: the creature types it lists ("60 x 1/1 Goblin") against each deck's cards. */
+export function coverFit(r: Reading, decks: Deck[], db: DB): { id: string; score: number }[] {
+  const text = (r.name + ' ' + r.rules + ' ' + r.flavor).toLowerCase();
+  const words = new Set(text.match(/[a-z]+/g) ?? []);
+  const sing = (w: string) => w.replace(/ies$/, 'y').replace(/(?<=[^s])s$/, '');
+  return decks
+    .filter((d) => d.kind === 'horde')
+    .map((d) => {
+      const types = new Map<string, number>();
+      for (const e of d.entries) {
+        const c = db.cards[e.key];
+        for (const t of c?.subtypes ?? []) types.set(t.toLowerCase(), (types.get(t.toLowerCase()) ?? 0) + e.qty);
+      }
+      let s = 0;
+      for (const n of d.name.toLowerCase().split(/\s+/)) if (words.has(n) || words.has(sing(n))) s += 3;
+      for (const [t, q] of types) if (words.has(t) || [...words].some((w) => sing(w) === t)) s += 1 + Math.log10(1 + q);
+      return { id: d.id, score: s };
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
 export function isBasic(r: Reading) {
   return /\bbasic\b/i.test(r.typeLine) || /^(plains|island|swamp|mountain|forest|wastes)$/i.test(r.name);
 }
@@ -480,7 +508,9 @@ export interface Plan {
   guesses: Guess[];
   /** chosen deck card key, or null for none */
   match: string | null;
-  kind: 'edited' | 'same' | 'basic' | 'none';
+  kind: 'edited' | 'same' | 'basic' | 'none' | 'cover' | 'rules';
+  /** for a horde cover: the horde deck it goes on */
+  coverDeck?: string | null;
   /** what changed versus the matched card */
   changes: string[];
   use: boolean;
@@ -510,14 +540,21 @@ export function diff(r: Reading, c: Card): string[] {
 }
 
 /** Score every deck card for every scan, then hand out matches best-first so no card is used twice. */
-export function plan(readings: Map<number, Reading>, groups: Map<number, number[]>, cards: Card[]): Plan[] {
+export function plan(readings: Map<number, Reading>, groups: Map<number, number[]>, cards: Card[], decks: Deck[] = [], db?: DB): Plan[] {
   const plans: Plan[] = [];
   for (const [id, r] of readings) {
+    const ck = coverKind(r);
+    if (ck) {
+      const best = ck === 'cover' && db ? coverFit(r, decks, db)[0] : undefined;
+      const coverDeck = best && best.score > 0 ? best.id : null;
+      plans.push({ scan: id, copies: groups.get(id) ?? [], reading: r, guesses: [], match: null, kind: ck, coverDeck, changes: [], use: ck === 'rules' || !!coverDeck });
+      continue;
+    }
     const guesses = cards.map((c) => fit(r, c)).sort((a, b) => b.score - a.score).slice(0, 8);
     plans.push({ scan: id, copies: groups.get(id) ?? [], reading: r, guesses, match: null, kind: 'none', changes: [], use: false });
   }
   const taken = new Set<string>();
-  const pairs = plans.filter((p) => !isBasic(p.reading)).flatMap((p) => p.guesses.map((g) => ({ p, g })));
+  const pairs = plans.filter((p) => !isBasic(p.reading) && p.kind !== 'cover' && p.kind !== 'rules').flatMap((p) => p.guesses.map((g) => ({ p, g })));
   pairs.sort((a, b) => b.g.score - a.g.score);
   for (const { p, g } of pairs) {
     if (p.match || taken.has(g.key) || g.score < 0.45) continue;
@@ -526,7 +563,7 @@ export function plan(readings: Map<number, Reading>, groups: Map<number, number[
   }
   // leftovers: if only a few deck cards are still free, suggest one of the same card type
   for (const p of plans) {
-    if (p.match || isBasic(p.reading)) continue;
+    if (p.match || isBasic(p.reading) || p.kind === 'cover' || p.kind === 'rules') continue;
     const ty = splitTypes(p.reading.typeLine);
     const free = cards.filter((c) => !taken.has(c.key) && !/\bbasic\b/i.test(c.typeLine));
     const same = free.filter((c) => c.types.some((t) => ty.includes(t)));
@@ -539,6 +576,7 @@ export function plan(readings: Map<number, Reading>, groups: Map<number, number[
   }
   const byKey = new Map(cards.map((c) => [c.key, c]));
   for (const p of plans) {
+    if (p.kind === 'cover' || p.kind === 'rules') continue;
     settle(p, byKey.get(p.match ?? ''));
     if (confidence(p) < 0.6) p.use = false;
   }
@@ -546,6 +584,11 @@ export function plan(readings: Map<number, Reading>, groups: Map<number, number[
 }
 
 export function settle(p: Plan, c: Card | undefined) {
+  const ck = coverKind(p.reading);
+  if (ck) {
+    p.kind = ck;
+    return;
+  }
   if (isBasic(p.reading)) {
     p.kind = 'basic';
     p.use = false;
@@ -573,7 +616,7 @@ export function bestDeck(readings: Reading[], decks: Deck[], db: DB): { id: stri
     .map((d) => {
       const cards = deckCards(d, db);
       let s = 0;
-      for (const r of readings) if (!isBasic(r)) s += Math.max(0, ...cards.map((c) => fit(r, c).score));
+      for (const r of readings) if (!isBasic(r) && !coverKind(r)) s += Math.max(0, ...cards.map((c) => fit(r, c).score));
       return { id: d.id, score: s / Math.max(1, readings.length) };
     })
     .sort((a, b) => b.score - a.score);
@@ -593,7 +636,7 @@ export function cardImages(scan: Scan) {
   const g = art.getContext('2d')!;
   g.imageSmoothingQuality = 'high';
   g.drawImage(cv, x0 * cv.width, y0 * cv.height, w, h, 0, 0, art.width, art.height);
-  return { normal: jpeg(scaleTo(cv, 488)), small: jpeg(scaleTo(cv, 292), 0.82), art: jpeg(art) };
+  return { cover: jpeg(scaleTo(cv, 680), 0.86), normal: jpeg(scaleTo(cv, 488)), small: jpeg(scaleTo(cv, 292), 0.82), art: jpeg(art) };
 }
 
 /** Group duplicate pictures; returns representative id → other ids */

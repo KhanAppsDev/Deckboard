@@ -6,6 +6,7 @@ import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
 import { TAGS, autoTags, cardAxisScore, cardTags } from '../lib/analysis';
 import { CurveChart, HordeMeter, MiniRadar } from './charts';
+import { CoverSection } from './HowToPlay';
 import { AxisExplain, RoleScores } from './RoleScores';
 import { CardFace, ManaCost, OracleText, hoverProps } from './bits';
 import { buildRows, RoleBadge } from './Board';
@@ -59,6 +60,7 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
             </div>
           </div>
 
+          {deck.kind === 'horde' && <CoverSection deck={deck} />}
           {deck.kind === 'horde' ? (
             <section className="mt-5 rounded-md border border-line bg-bg p-4">
               <div className="label mb-2">Horde difficulty</div>

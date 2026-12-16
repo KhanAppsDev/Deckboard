@@ -11,6 +11,7 @@ import { DeckEditor } from './components/DeckEditor';
 import { CustomCardEditor } from './components/CustomCardEditor';
 import { PdfImport } from './components/PdfImport';
 import { BrainstormView } from './components/Brainstorm';
+import { HowToPlay } from './components/HowToPlay';
 import { CardDrawer, DeckDrawer } from './components/Drawers';
 import { AnalysisView, CardsView, CompareView } from './components/Views';
 import { SettingsDialog } from './components/Settings';
@@ -68,6 +69,7 @@ export default function App() {
   }, []);
   const [custom, setCustom] = useState<{ open: boolean; card: Partial<Card> | null; renameFrom?: string }>({ open: false, card: null });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [pdf, setPdf] = useState<{ open: boolean; deckId: string | null }>({ open: false, deckId: null });
   const [cmdOpen, setCmdOpen] = useState(false);
 
@@ -178,6 +180,9 @@ export default function App() {
           {(tab === 'board' || tab === 'analysis') && (
             <div className="flex items-center gap-2 px-3 h-11 border-t border-line text-[12.5px] overflow-x-auto whitespace-nowrap">
               {!(store.readOnly && onlyParam) && <Seg value={scope} onChange={setScope} options={[['all', 'All decks'], ['player', 'Players'], ['horde', 'Horde']]} />}
+              {scope !== 'player' && (db.settings.rulesCard || db.decks.some((d) => d.kind === 'horde' && d.cover)) && (
+                <button className="btn h-8 md:h-7 shrink-0" onClick={() => setRulesOpen(true)}>📜 How to Play</button>
+              )}
               {tab === 'board' && (
                 <>
                   <span className="w-px h-5 bg-line mx-1" />
@@ -233,6 +238,7 @@ export default function App() {
       <DeckEditor open={editor.open} deckId={editor.id} kind={editor.kind} prefill={editor.prefill} onClose={() => setEditor((e) => ({ ...e, open: false, prefill: null }))} />
       <CustomCardEditor open={custom.open} initial={custom.card} renameFrom={custom.renameFrom} onClose={() => setCustom((c) => ({ ...c, open: false }))} />
       <PdfImport open={pdf.open} deckId={pdf.deckId} onClose={() => setPdf((x) => ({ ...x, open: false }))} />
+      <HowToPlay open={rulesOpen} onClose={() => setRulesOpen(false)} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} />
       <CommandMenu open={cmdOpen} onClose={() => setCmdOpen(false)} />

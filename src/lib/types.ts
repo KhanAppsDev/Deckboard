@@ -62,6 +62,8 @@ export interface Deck {
   entries: Entry[];
   notes?: string;
   hidden?: boolean;
+  /** horde decks: the "How to Play" cover card (who the horde attacks, setup), as an image */
+  cover?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -80,6 +82,8 @@ export interface Settings {
   hordeExtraKeywords: string[];
   scoreScale: 'relative' | 'absolute';
   hoverSize: number;
+  /** the general Horde rules card ("Horde MtG — How to Play"), as an image */
+  rulesCard?: string;
 }
 
 export interface DB {
