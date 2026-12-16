@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import type { Card } from '../lib/types';
 import { useStore } from '../lib/store';
 import { cardKeyFor, detectKeywords, splitTypeLine } from '../lib/cardutil';
-import { bestDeck, cardImages, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
+import { bestDeck, cardImages, colorChange, swapCost, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
 import { ManaCost } from './bits';
 
 type Stage = { kind: 'pick' } | { kind: 'working'; msg: string; frac: number } | { kind: 'review' } | { kind: 'error'; msg: string };
@@ -140,6 +140,9 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
       const img = cardImages(scans[p.scan]);
       const r = p.reading;
       const pics = { imageSmall: look === 'picture' ? img.small : undefined, imageNormal: img.normal, imageArt: img.art, cropArt: undefined };
+      // a color swap read from the frame: new colors, and the cost swapped when it's simple ({4}{G} → {4}{W})
+      const cc = colorChange(r, orig);
+      const recolor = Array.isArray(cc) ? { colors: cc, colorIdentity: cc, manaCost: swapCost(orig.manaCost, orig.colors, cc) ?? orig.manaCost } : {};
       let card: Card;
       if (p.kind === 'edited') {
         const typeLine = r.typeLine || orig.typeLine;
@@ -159,6 +162,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
           toughness: creature ? r.toughness ?? orig.toughness : undefined,
           isCustom: true,
           edited: true,
+          ...recolor,
         };
       } else {
         card = { ...orig, ...pics, isCustom: true, edited: true };
@@ -425,7 +429,7 @@ function Detail({ p, scan, orig, onEdit }: { p: Plan; scan: Scan; orig?: Card; o
         <div className="col-span-6 sm:col-span-2 flex flex-col gap-1">
           <span className="label">Mana cost</span>
           <div className="flex items-center gap-2 h-8">
-            {orig ? <ManaCost cost={orig.manaCost} /> : '–'}
+            {orig ? <ManaCost cost={(() => { const cc = colorChange(r, orig); return Array.isArray(cc) ? swapCost(orig.manaCost, orig.colors, cc) ?? orig.manaCost : orig.manaCost; })()} /> : '–'}
             <img src={cost} className="h-6 ml-auto rounded" alt="Mana cost on the card" title="As printed on your card" />
           </div>
         </div>
@@ -448,6 +452,16 @@ function Detail({ p, scan, orig, onEdit }: { p: Plan; scan: Scan; orig?: Card; o
               <input className="input font-mono" value={r.toughness ?? ''} placeholder={orig?.toughness} onChange={(e) => onEdit({ toughness: e.target.value || undefined })} />
             </label>
           </>
+        )}
+        {orig && colorChange(r, orig) && (
+          <p className="col-span-6 text-[12px]" style={{ color: 'var(--accent)' }}>
+            {(() => {
+              const cc = colorChange(r, orig)!;
+              if (cc === 'gold') return `The frame is multicolor but ${orig.name} is ${orig.colors.join('') || 'colorless'}. Check the mana cost after applying.`;
+              const sw = swapCost(orig.manaCost, orig.colors, cc);
+              return `Colors changed from ${orig.colors.join('') || 'colorless'} to ${cc.join('') || 'colorless'} (read from the frame). ${sw ? `Mana cost becomes ${sw}.` : 'Check the mana cost after applying.'}`;
+            })()}
+          </p>
         )}
         {r.flavor && <p className="col-span-6 text-mute italic text-[12px]">Flavor text (not saved): {r.flavor}</p>}
         <p className="col-span-6 text-mute text-[11.5px]">Small print: {r.credit.raw || '–'}</p>

@@ -190,6 +190,8 @@ export interface Reading {
   flavor: string;
   power?: string;
   toughness?: string;
+  /** colors read from the card frame: W/U/B/R/G letters, 'gold' (multicolor), 'C' (artifact/colorless), or null if unsure */
+  frame?: string[] | 'gold' | null;
   /** the small print at the bottom left: rarity, collector number, set, and the original card's name */
   credit: { raw: string; set?: string; cn?: string; original?: string };
 }
@@ -272,10 +274,57 @@ export async function makeReader(onProgress?: (msg: string) => void): Promise<Re
 
       const cr = await rec(cv, FRAME.credit, '6');
       const credit = parseCredit(cr.text);
-      return { name, typeLine, rules, flavor, power, toughness, credit };
+      return { name, typeLine, rules, flavor, power, toughness, credit, frame: frameColors(cv) };
     },
     close: () => worker.terminate(),
   };
+}
+
+/** Frame colors of modern proxies, sampled on the side borders. */
+const FRAME_RGB: [string, number[]][] = [
+  ['W', [214, 203, 162]], ['U', [60, 158, 208]], ['U', [62, 132, 186]], ['U', [70, 145, 230]], ['B', [62, 58, 56]], ['R', [204, 84, 58]], ['G', [44, 128, 78]], ['gold', [202, 178, 92]], ['C', [148, 170, 177]],
+];
+function sideColor(g: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number): string | null {
+  const d = g.getImageData(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0)).data;
+  const ch: number[][] = [[], [], []];
+  for (let i = 0; i < d.length; i += 4 * 7) for (let k = 0; k < 3; k++) ch[k].push(d[i + k]);
+  const med = ch.map((v) => v.sort((a, b) => a - b)[v.length >> 1]);
+  let best: string | null = null, bd = 40;
+  for (const [l, c] of FRAME_RGB) {
+    const dist = Math.hypot(med[0] - c[0], med[1] - c[1], med[2] - c[2]);
+    if (dist < bd) (bd = dist), (best = l);
+  }
+  return best;
+}
+/** The card's colors from its frame: both side borders must read clearly (hybrid frames split left/right). */
+export function frameColors(cv: HTMLCanvasElement): Reading['frame'] {
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  const W = cv.width, H = cv.height;
+  const l = sideColor(g, Math.round(0.035 * W), Math.round(0.06 * W), Math.round(0.2 * H), Math.round(0.5 * H));
+  const r = sideColor(g, Math.round(0.94 * W), Math.round(0.965 * W), Math.round(0.2 * H), Math.round(0.5 * H));
+  if (!l || !r) return null;
+  if (l === r) return l === 'gold' ? 'gold' : l === 'C' ? [] : [l];
+  if (l === 'gold' || r === 'gold' || l === 'C' || r === 'C') return null;
+  return [l, r];
+}
+
+/** Does the frame disagree with the original card's colors? Returns the new colors, or 'gold' when it's multicolor but we can't tell which. */
+export function colorChange(r: Reading, c: Card): string[] | 'gold' | null {
+  const f = r.frame;
+  if (f == null || c.types.includes('Land')) return null;
+  // colorless artifacts often come in old or textured frames that read as a color
+  if (!c.colors.length && c.types.includes('Artifact')) return null;
+  const orig = [...c.colors].sort().join('');
+  if (f === 'gold') return c.colors.length >= 2 ? null : 'gold';
+  const now = [...f].sort().join('');
+  // artifacts in a color keep a colored frame on some proxies; only flag clear disagreements
+  return now === orig ? null : f;
+}
+
+/** Swap a mono-colored cost to the new color: {4}{G} → {4}{W}. Anything messier stays as is. */
+export function swapCost(cost: string, from: string[], to: string[]): string | null {
+  if (from.length !== 1 || to.length !== 1) return null;
+  return cost.replace(new RegExp(`\\{${from[0]}\\}`, 'g'), `{${to[0]}}`).replace(new RegExp(`${from[0]}/P`, 'g'), `${to[0]}/P`);
 }
 
 /** Find the thin flavor-text divider: a long, faint, unbroken horizontal line inside the text box. */
@@ -536,6 +585,7 @@ export function diff(r: Reading, c: Card): string[] {
   const lessLast = rules.split('\n').slice(0, -1).join('\n');
   if (rules && similar(rules, oracle) < 0.8 && !(lessLast && similar(lessLast, oracle) >= 0.85)) ch.push('text');
   if (r.power && c.power != null && (r.power !== c.power || r.toughness !== c.toughness)) ch.push('P/T');
+  if (colorChange(r, c)) ch.push('colors');
   return ch;
 }
 
