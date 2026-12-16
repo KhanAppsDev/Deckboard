@@ -9,6 +9,7 @@ import { Board } from './components/Board';
 import { HoverLayer, useDebounced } from './components/bits';
 import { DeckEditor } from './components/DeckEditor';
 import { CustomCardEditor } from './components/CustomCardEditor';
+import { PdfImport } from './components/PdfImport';
 import { CardDrawer, DeckDrawer } from './components/Drawers';
 import { AnalysisView, CardsView, CompareView } from './components/Views';
 import { SettingsDialog } from './components/Settings';
@@ -66,6 +67,7 @@ export default function App() {
   }, []);
   const [custom, setCustom] = useState<{ open: boolean; card: Partial<Card> | null; renameFrom?: string }>({ open: false, card: null });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pdf, setPdf] = useState<{ open: boolean; deckId: string | null }>({ open: false, deckId: null });
   const [cmdOpen, setCmdOpen] = useState(false);
 
   const ui: UI = {
@@ -77,6 +79,7 @@ export default function App() {
     setTab,
     openSettings: () => setSettingsOpen(true),
     openCommand: () => setCmdOpen(true),
+    importPdf: (deckId = null) => { setDeckOpen(null); setCardOpen(null); setPdf({ open: true, deckId }); },
   };
 
   useEffect(() => {
@@ -225,6 +228,7 @@ export default function App() {
       <CardDrawer cardKey={cardOpen} onClose={() => setCardOpen(null)} />
       <DeckEditor open={editor.open} deckId={editor.id} kind={editor.kind} prefill={editor.prefill} onClose={() => setEditor((e) => ({ ...e, open: false, prefill: null }))} />
       <CustomCardEditor open={custom.open} initial={custom.card} renameFrom={custom.renameFrom} onClose={() => setCustom((c) => ({ ...c, open: false }))} />
+      <PdfImport open={pdf.open} deckId={pdf.deckId} onClose={() => setPdf((x) => ({ ...x, open: false }))} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} />
       <CommandMenu open={cmdOpen} onClose={() => setCmdOpen(false)} />

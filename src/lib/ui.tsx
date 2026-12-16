@@ -10,6 +10,7 @@ export interface UI {
   setTab: (t: Tab) => void;
   openSettings: () => void;
   openCommand: () => void;
+  importPdf: (deckId?: string | null) => void;
 }
 export type Tab = 'board' | 'analysis' | 'cards' | 'compare';
 

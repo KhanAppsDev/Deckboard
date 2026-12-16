@@ -31,6 +31,7 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
                         ['New player deck', () => ui.editDeckList(null, 'player')],
                         ['New horde deck', () => ui.editDeckList(null, 'horde')],
                         ['New custom card', () => ui.editCustom(null)],
+                        ['Import edited cards from a PDF', () => ui.importPdf()],
                       ]),
                   ['Go to board', () => ui.setTab('board')],
                   ['Go to analysis', () => ui.setTab('analysis')],

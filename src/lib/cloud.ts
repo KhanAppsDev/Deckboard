@@ -265,9 +265,18 @@ export function useCloudSync(db: DB, setDb: (fn: (d: DB) => DB) => void, ready: 
     pushing.current = true;
     setStatus('syncing');
     try {
-      for (let i = 0; i < ops.length; i += 300) {
+      // a commit can carry at most 500 writes and 10 MB; card pictures are big, so split by size too
+      const chunks: Op[][] = [];
+      let cur: Op[] = [], bytes = 0;
+      for (const op of ops) {
+        const n = op.data ? JSON.stringify(op.data).length : 100;
+        if (cur.length && (cur.length >= 300 || bytes + n > 6_000_000)) chunks.push(cur), (cur = []), (bytes = 0);
+        cur.push(op);
+        bytes += n;
+      }
+      if (cur.length) chunks.push(cur);
+      for (const chunk of chunks) {
         const batch = writeBatch(fs);
-        const chunk = ops.slice(i, i + 300);
         for (const op of chunk) {
           const ref = doc(fs, ...base, ...(op.path as [string, string]));
           if (op.kind === 'set') batch.set(ref, op.data as DocumentData);

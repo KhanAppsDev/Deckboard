@@ -1,0 +1,435 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { toast } from 'sonner';
+import type { Card } from '../lib/types';
+import { useStore } from '../lib/store';
+import { cardKeyFor, detectKeywords, splitTypeLine } from '../lib/cardutil';
+import { bestDeck, cardImages, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
+import { ManaCost } from './bits';
+
+type Stage = { kind: 'pick' } | { kind: 'working'; msg: string; frac: number } | { kind: 'review' } | { kind: 'error'; msg: string };
+type Look = 'picture' | 'frame';
+
+const pct = (s: number) => Math.round(s * 100);
+const confColor = (s: number) => (s >= 0.85 ? 'var(--sup)' : s >= 0.6 ? 'var(--accent)' : 'var(--atk)');
+const confWord = (s: number) => (s >= 0.85 ? 'sure' : s >= 0.6 ? 'likely' : 'guess');
+
+export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: string | null; onClose: () => void }) {
+  const { db, upsertCard } = useStore();
+  const [stage, setStage] = useState<Stage>({ kind: 'pick' });
+  const [fileName, setFileName] = useState('');
+  const [scans, setScans] = useState<Scan[]>([]);
+  const [readings, setReadings] = useState<Map<number, Reading>>(new Map());
+  const [groups, setGroups] = useState<Map<number, number[]>>(new Map());
+  const [target, setTarget] = useState<string>('');
+  const [deckFit, setDeckFit] = useState<{ id: string; score: number }[]>([]);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [look, setLook] = useState<Look>('picture');
+  const [onlyCheck, setOnlyCheck] = useState(false);
+  const [openRow, setOpenRow] = useState<number | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const cancelled = useRef(false);
+
+  useEffect(() => {
+    if (!open) return;
+    cancelled.current = false;
+    setStage({ kind: 'pick' });
+    setScans([]);
+    setPlans([]);
+    setOpenRow(null);
+    setOnlyCheck(false);
+    return () => void (cancelled.current = true);
+  }, [open]);
+
+  const deck = db.decks.find((d) => d.id === target);
+  const cards = useMemo(() => (deck ? deckCards(deck, db) : []), [deck, db]);
+  const byKey = useMemo(() => new Map(cards.map((c) => [c.key, c])), [cards]);
+
+  // re-match whenever the target deck changes
+  useEffect(() => {
+    if (stage.kind !== 'review' || !deck) return;
+    setPlans(plan(readings, groups, cards));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target]);
+
+  async function run(file: File) {
+    setFileName(file.name.replace(/\.pdf$/i, ''));
+    const say = (msg: string, frac: number) => !cancelled.current && setStage({ kind: 'working', msg, frac });
+    try {
+      say('Opening the PDF', 0);
+      const found = await extractScans(file, (m, f) => say(m, f * 0.15));
+      if (!found.length) throw new Error("Couldn't find any card pictures in this PDF.");
+      const g = groupCopies(found);
+      const known = new Set<string>();
+      for (const c of Object.values(db.cards)) [...c.types, ...c.subtypes, ...c.supertypes].forEach((t) => known.add(t));
+      say('Loading the text reader (first time takes a few seconds)', 0.15);
+      const reader = await makeReader();
+      const rd = new Map<number, Reading>();
+      const reps = [...g.keys()];
+      try {
+        for (let i = 0; i < reps.length; i++) {
+          if (cancelled.current) return;
+          say(`Reading card ${i + 1} of ${reps.length}`, 0.15 + 0.85 * (i / reps.length));
+          rd.set(reps[i], await reader.read(found[reps[i]], known));
+        }
+      } finally {
+        void reader.close();
+      }
+      if (cancelled.current) return;
+      const candidates = db.decks.filter((d) => !d.hidden || d.id === deckId);
+      const fits = bestDeck([...rd.values()], candidates, db);
+      const pick = deckId ?? fits[0]?.id ?? '';
+      setScans(found);
+      setGroups(g);
+      setReadings(rd);
+      setDeckFit(fits);
+      setTarget(pick);
+      const d = db.decks.find((x) => x.id === pick);
+      setPlans(d ? plan(rd, g, deckCards(d, db)) : []);
+      setStage({ kind: 'review' });
+    } catch (e: any) {
+      console.error(e);
+      if (!cancelled.current) setStage({ kind: 'error', msg: e?.message ?? String(e) });
+    }
+  }
+
+  const update = (scan: number, fn: (p: Plan) => Plan) => setPlans((ps) => ps.map((p) => (p.scan === scan ? fn(p) : p)));
+  const editReading = (scan: number, patch: Partial<Reading>) =>
+    update(scan, (p) => {
+      const n = { ...p, reading: { ...p.reading, ...patch } };
+      const keepUse = p.use;
+      settle(n, byKey.get(n.match ?? ''));
+      n.use = n.kind === 'none' || n.kind === 'basic' ? false : keepUse || n.kind === 'edited';
+      return n;
+    });
+  const setMatch = (scan: number, key: string | null) =>
+    update(scan, (p) => {
+      const n = { ...p, match: key };
+      settle(n, byKey.get(key ?? ''));
+      return n;
+    });
+
+  const counts = {
+    edited: plans.filter((p) => p.kind === 'edited').length,
+    same: plans.filter((p) => p.kind === 'same').length,
+    basic: plans.filter((p) => p.kind === 'basic').length,
+    none: plans.filter((p) => p.kind === 'none').length,
+    check: plans.filter((p) => needsCheck(p)).length,
+    use: plans.filter((p) => p.use && p.match).length,
+  };
+  const dupes = new Map<string, number>();
+  plans.forEach((p) => p.match && dupes.set(p.match, (dupes.get(p.match) ?? 0) + 1));
+
+  function apply() {
+    let n = 0;
+    for (const p of plans) {
+      if (!p.use || !p.match) continue;
+      const orig = byKey.get(p.match);
+      if (!orig) continue;
+      const img = cardImages(scans[p.scan]);
+      const r = p.reading;
+      const pics = { imageSmall: look === 'picture' ? img.small : undefined, imageNormal: img.normal, imageArt: img.art, cropArt: undefined };
+      let card: Card;
+      if (p.kind === 'edited') {
+        const typeLine = r.typeLine || orig.typeLine;
+        const tl = splitTypeLine(typeLine);
+        const creature = tl.types.includes('Creature') || tl.subtypes.includes('Vehicle');
+        card = {
+          ...orig,
+          ...pics,
+          name: r.name || orig.name,
+          typeLine,
+          types: tl.types.length ? tl.types : orig.types,
+          subtypes: tl.subtypes,
+          supertypes: tl.supertypes,
+          oracle: r.rules,
+          keywords: detectKeywords(r.rules),
+          power: creature ? r.power ?? orig.power : undefined,
+          toughness: creature ? r.toughness ?? orig.toughness : undefined,
+          isCustom: true,
+          edited: true,
+        };
+      } else {
+        card = { ...orig, ...pics, isCustom: true, edited: true };
+      }
+      card.key = cardKeyFor(card);
+      upsertCard(card, orig.key);
+      n++;
+    }
+    toast.success(`Updated ${n} card${n === 1 ? '' : 's'} in ${deck?.name ?? 'your deck'}`, { description: 'Mana costs were kept from the original cards. Open a card and choose Edit card to change one.' });
+    onClose();
+  }
+
+  const shown = onlyCheck ? plans.filter(needsCheck) : plans;
+
+  return (
+    <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 bg-black/60 z-40" />
+        <Dialog.Content className="sheet fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(980px,96vw)] h-[min(92vh,900px)] flex flex-col rounded-lg border border-line bg-surface shadow-2xl" aria-describedby={undefined}>
+          <div className="flex justify-between items-start gap-3 p-5 pb-3 border-b border-line">
+            <div className="min-w-0">
+              <Dialog.Title className="font-display text-xl font-semibold">Import edited cards from a PDF</Dialog.Title>
+              <p className="text-mute text-[12.5px] mt-0.5">
+                {stage.kind === 'review'
+                  ? `${fileName}: ${scans.length} card pictures. Check the matches, then apply.`
+                  : 'For proxy PDFs where you changed names, art or text. Each card is read, matched to a deck card, and saved as your version of it.'}
+              </p>
+            </div>
+            <button className="btn btn-ghost" onClick={onClose} aria-label="Close">✕</button>
+          </div>
+
+          {stage.kind === 'pick' && (
+            <div className="flex-1 grid place-items-center p-6">
+              <div className="max-w-md text-center">
+                <button className="btn btn-primary text-[15px] px-5 h-11" onClick={() => fileRef.current?.click()}>Choose a PDF…</button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  hidden
+                  data-testid="pdf-input"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void run(f);
+                  }}
+                />
+                <ul className="text-mute text-[12.5px] mt-5 text-left list-disc pl-5 space-y-1">
+                  <li>Works with PDFs where each card is its own picture, like the ones proxy makers export.</li>
+                  <li>The small print at the bottom of each card often names the original card. That's how most matches are found.</li>
+                  <li>Mana symbols can't be read reliably, so mana costs stay as the original card's. You can fix any card afterwards.</li>
+                  <li>Reading takes about a second per card, all on your device.</li>
+                </ul>
+              </div>
+            </div>
+          )}
+
+          {stage.kind === 'working' && (
+            <div className="flex-1 grid place-items-center p-6">
+              <div className="w-[min(420px,80vw)]">
+                <div className="text-[13px] mb-2">{stage.msg}…</div>
+                <div className="h-2 rounded bg-bg border border-line overflow-hidden">
+                  <div className="h-full bg-[var(--accent)] transition-all" style={{ width: `${pct(stage.frac)}%` }} />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {stage.kind === 'error' && (
+            <div className="flex-1 grid place-items-center p-6 text-center">
+              <div>
+                <p className="mb-4">{stage.msg}</p>
+                <button className="btn" onClick={() => setStage({ kind: 'pick' })}>Try another file</button>
+              </div>
+            </div>
+          )}
+
+          {stage.kind === 'review' && (
+            <>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 border-b border-line text-[12.5px]">
+                <label className="flex items-center gap-2">
+                  <span className="text-mute">Deck</span>
+                  <select className="select" value={target} onChange={(e) => setTarget(e.target.value)} data-testid="pdf-deck">
+                    {deckFit.map(({ id, score }, i) => {
+                      const d = db.decks.find((x) => x.id === id)!;
+                      return (
+                        <option key={id} value={id}>
+                          {d.name}
+                          {i === 0 ? ' (best fit)' : ''} · {pct(score)}%
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2">
+                  <span className="text-mute">Show cards as</span>
+                  <select className="select" value={look} onChange={(e) => setLook(e.target.value as Look)}>
+                    <option value="picture">Your card picture</option>
+                    <option value="frame">App frame with your art</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" className="accent-[var(--accent)]" checked={onlyCheck} onChange={(e) => setOnlyCheck(e.target.checked)} />
+                  Only ones to check ({counts.check})
+                </label>
+                <span className="text-mute sm:ml-auto">
+                  {counts.edited} edited · {counts.same} unchanged{counts.basic ? ` · ${counts.basic} basic lands` : ''}
+                  {counts.none ? ` · ${counts.none} unmatched` : ''}
+                </span>
+              </div>
+
+              <div className="flex-1 overflow-auto px-3 sm:px-5 py-2">
+                {shown.map((p) => (
+                  <Row
+                    key={p.scan}
+                    p={p}
+                    scan={scans[p.scan]}
+                    cards={cards}
+                    orig={byKey.get(p.match ?? '')}
+                    dupe={!!p.match && (dupes.get(p.match) ?? 0) > 1}
+                    open={openRow === p.scan}
+                    toggle={() => setOpenRow((r) => (r === p.scan ? null : p.scan))}
+                    onMatch={(k) => setMatch(p.scan, k)}
+                    onUse={(u) => update(p.scan, (x) => ({ ...x, use: u }))}
+                    onEdit={(patch) => editReading(p.scan, patch)}
+                  />
+                ))}
+                {!shown.length && <p className="text-mute text-center py-10">Nothing left to check.</p>}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 p-4 border-t border-line">
+                <span className="text-mute text-[12px] hidden sm:block">Changes replace these cards everywhere. Any card can go back to its Scryfall version from its panel.</span>
+                <div className="flex gap-2 ml-auto">
+                  <button className="btn" onClick={onClose}>Cancel</button>
+                  <button className="btn btn-primary" disabled={!counts.use} onClick={apply} data-testid="pdf-apply">
+                    Apply {counts.use} card{counts.use === 1 ? '' : 's'}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function needsCheck(p: Plan) {
+  if (p.kind === 'basic') return false;
+  return !p.match || confidence(p) < 0.85;
+}
+
+function Row({ p, scan, cards, orig, dupe, open, toggle, onMatch, onUse, onEdit }: {
+  p: Plan; scan: Scan; cards: Card[]; orig?: Card; dupe: boolean; open: boolean; toggle: () => void;
+  onMatch: (k: string | null) => void; onUse: (u: boolean) => void; onEdit: (patch: Partial<Reading>) => void;
+}) {
+  const conf = confidence(p);
+  const g = p.guesses.find((x) => x.key === p.match);
+  const r = p.reading;
+  const suggested = new Set(p.guesses.map((x) => x.key));
+  const others = cards.filter((c) => !suggested.has(c.key)).sort((a, b) => a.name.localeCompare(b.name));
+  const status =
+    p.kind === 'basic' ? 'Basic land, skipped' : p.kind === 'none' ? 'No match: pick a card or leave it out' : p.kind === 'same' ? 'Same as the original' : `Changed: ${p.changes.join(', ')}`;
+
+  return (
+    <div className="border-b border-line py-2.5" data-testid="pdf-row">
+      <div className="grid grid-cols-[56px_1fr] sm:grid-cols-[56px_minmax(0,1.1fr)_minmax(0,1.2fr)_auto] gap-x-3 gap-y-2 items-center">
+        <button onClick={toggle} className="row-span-2 sm:row-span-1" title="Check this card">
+          <img src={scan.thumb} width={56} className="rounded-[4.75%/3.5%] block" alt="" />
+        </button>
+        <div className="min-w-0">
+          <div className="font-semibold text-[13.5px] truncate" data-testid="pdf-name">
+            {r.name || <span className="text-mute">(no name read)</span>}
+            {p.copies.length > 0 && <span className="text-mute font-normal"> ×{p.copies.length + 1}</span>}
+          </div>
+          <div className="text-mute text-[12px] truncate">{r.typeLine}</div>
+          <div className="text-[11.5px] mt-0.5" style={{ color: p.kind === 'edited' ? 'var(--accent)' : 'var(--mute)' }}>{status}</div>
+        </div>
+        <div className="min-w-0 col-start-2 sm:col-start-auto">
+          {p.kind !== 'basic' && (
+            <>
+              <div className="flex items-center gap-2">
+                <span className="text-mute shrink-0">→</span>
+                <select className="select min-w-0 flex-1" value={p.match ?? ''} onChange={(e) => onMatch(e.target.value || null)} data-testid="pdf-match">
+                  <option value="">— none (leave out) —</option>
+                  <optgroup label="Suggested">
+                    {p.guesses.map((x) => (
+                      <option key={x.key} value={x.key}>
+                        {cards.find((c) => c.key === x.key)?.name} · {pct(x.score)}%
+                      </option>
+                    ))}
+                  </optgroup>
+                  {others.length > 0 && (
+                    <optgroup label="Rest of the deck">
+                      {others.map((c) => (
+                        <option key={c.key} value={c.key}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+              {p.match && (
+                <div className="text-[11.5px] mt-1 flex items-center gap-1.5 min-w-0">
+                  <span className="rounded px-1.5 font-mono shrink-0" style={{ background: `color-mix(in srgb, ${confColor(conf)} 22%, transparent)`, color: confColor(conf) }}>
+                    {pct(conf)}% {confWord(conf)}
+                  </span>
+                  <span className="text-mute truncate">{g?.why}</span>
+                  {dupe && <span className="shrink-0" style={{ color: 'var(--atk)' }}>· picked twice</span>}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        <label className="flex items-center gap-1.5 text-[12.5px] col-start-2 sm:col-start-auto justify-self-start sm:justify-self-end cursor-pointer whitespace-nowrap">
+          <input type="checkbox" className="accent-[var(--accent)] w-4 h-4" checked={p.use} disabled={!p.match || p.kind === 'basic'} onChange={(e) => onUse(e.target.checked)} data-testid="pdf-use" />
+          {p.kind === 'same' ? 'Use my picture' : 'Apply'}
+        </label>
+      </div>
+      {open && <Detail p={p} scan={scan} orig={orig} onEdit={onEdit} />}
+    </div>
+  );
+}
+
+function Detail({ p, scan, orig, onEdit }: { p: Plan; scan: Scan; orig?: Card; onEdit: (patch: Partial<Reading>) => void }) {
+  const big = useMemo(() => scan.canvas.toDataURL('image/jpeg', 0.85), [scan]);
+  const cost = useMemo(() => {
+    const [x0, y0, x1, y1] = FRAME.cost;
+    const cv = scan.canvas;
+    const c = document.createElement('canvas');
+    c.width = (x1 - x0) * cv.width;
+    c.height = (y1 - y0) * cv.height;
+    c.getContext('2d')!.drawImage(cv, x0 * cv.width, y0 * cv.height, c.width, c.height, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85);
+  }, [scan]);
+  const r = p.reading;
+  const creature = /creature|vehicle/i.test(r.typeLine);
+  return (
+    <div className="mt-3 grid grid-cols-1 md:grid-cols-[300px_1fr] gap-4 rounded-md border border-line bg-bg p-3">
+      <img src={big} className="w-full max-w-[300px] rounded-[4.75%/3.5%] mx-auto" alt="" />
+      <div className="grid grid-cols-6 gap-2 content-start text-[12.5px]">
+        <label className="col-span-6 sm:col-span-4 flex flex-col gap-1">
+          <span className="label">Name</span>
+          <input className="input" value={r.name} onChange={(e) => onEdit({ name: e.target.value })} />
+        </label>
+        <div className="col-span-6 sm:col-span-2 flex flex-col gap-1">
+          <span className="label">Mana cost</span>
+          <div className="flex items-center gap-2 h-8">
+            {orig ? <ManaCost cost={orig.manaCost} /> : '–'}
+            <img src={cost} className="h-6 ml-auto rounded" alt="Mana cost on the card" title="As printed on your card" />
+          </div>
+        </div>
+        <label className="col-span-6 flex flex-col gap-1">
+          <span className="label">Type line</span>
+          <input className="input" value={r.typeLine} onChange={(e) => onEdit({ typeLine: e.target.value })} />
+        </label>
+        <label className="col-span-6 flex flex-col gap-1">
+          <span className="label">Rules text</span>
+          <textarea className="textarea font-sans text-[13px] h-32" value={r.rules} onChange={(e) => onEdit({ rules: e.target.value })} />
+        </label>
+        {creature && (
+          <>
+            <label className="col-span-3 flex flex-col gap-1">
+              <span className="label">Power</span>
+              <input className="input font-mono" value={r.power ?? ''} placeholder={orig?.power} onChange={(e) => onEdit({ power: e.target.value || undefined })} />
+            </label>
+            <label className="col-span-3 flex flex-col gap-1">
+              <span className="label">Toughness</span>
+              <input className="input font-mono" value={r.toughness ?? ''} placeholder={orig?.toughness} onChange={(e) => onEdit({ toughness: e.target.value || undefined })} />
+            </label>
+          </>
+        )}
+        {r.flavor && <p className="col-span-6 text-mute italic text-[12px]">Flavor text (not saved): {r.flavor}</p>}
+        <p className="col-span-6 text-mute text-[11.5px]">Small print: {r.credit.raw || '–'}</p>
+        {orig && p.kind === 'edited' && (
+          <details className="col-span-6 text-[12px]">
+            <summary className="cursor-pointer text-mute">Original: {orig.name}</summary>
+            <p className="mt-1 whitespace-pre-line">{orig.typeLine}{'\n'}{orig.oracle}</p>
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}

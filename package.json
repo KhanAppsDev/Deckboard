@@ -4,8 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "node scripts/vendor.mjs && vite",
+    "build": "node scripts/vendor.mjs && vite build",
     "preview": "vite preview"
   },
   "keywords": [],
@@ -22,13 +22,16 @@
     "cmdk": "^1.1.1",
     "firebase": "^11.10.0",
     "idb-keyval": "^6.3.0",
+    "pdfjs-dist": "4.10.38",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "recharts": "^3.11.3",
     "sonner": "^2.0.8",
+    "tesseract.js": "5.1.1",
     "vaul": "^1.1.2"
   },
   "devDependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "@types/react": "^18.3.33",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.7.0",

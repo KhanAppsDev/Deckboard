@@ -29,7 +29,7 @@ const AXIS_COLOR: Record<Axis, string> = { atk: 'var(--atk)', sup: 'var(--sup)',
 
 export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose: () => void }) {
   const { db, stats, scores, patchDeck, readOnly } = useStore();
-  const { editDeckList, openCard } = useUI();
+  const { editDeckList, openCard, importPdf } = useUI();
   const deck = db.decks.find((d) => d.id === deckId);
   const st = deck ? stats.get(deck.id) : undefined;
   const sc = deck ? scores.get(deck.id) : undefined;
@@ -53,6 +53,7 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
               </Drawer.Description>
             </div>
             <div className="flex gap-1.5">
+              {!readOnly && <button className="btn" onClick={() => importPdf(deck.id)} title="Read your edited cards from a proxy PDF">Import PDF</button>}
               {!readOnly && <button className="btn" onClick={() => editDeckList(deck.id)}>Edit list</button>}
               <button className="btn btn-ghost" onClick={onClose} aria-label="Close">✕</button>
             </div>
