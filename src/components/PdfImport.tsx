@@ -324,7 +324,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
               </div>
 
               <div className="flex items-center justify-between gap-3 p-4 border-t border-line">
-                <span className="text-mute text-[12px] hidden sm:block">Changes replace these cards everywhere. Any card can go back to its Scryfall version from its panel.</span>
+                <span className="text-mute text-[12px] hidden sm:block">Renamed cards change only in this deck. Any card can go back to its Scryfall version from its panel.</span>
                 <div className="flex gap-2 ml-auto">
                   <button className="btn" onClick={onClose}>Cancel</button>
                   <button className="btn btn-primary" disabled={!counts.use} onClick={apply} data-testid="pdf-apply">

@@ -188,11 +188,14 @@ export async function matchPictures(scans: Scan[], ids: number[], cards: Card[],
   const out = new Map<number, string>();
   for (const id of ids) {
     let best: { key: string; d: number } | null = null;
+    let second = Infinity;
     for (const l of looks) {
       const d = lookDist(scans[id].look, l.look);
-      if (!best || d < best.d) best = { key: l.key, d };
+      if (!best || d < best.d) (second = best?.d ?? Infinity), (best = { key: l.key, d });
+      else if (d < second) second = d;
     }
-    if (best && best.d < 7) out.set(id, best.key);
+    // the same picture lands around 5-10 (resizing and JPEG noise); different cards 20+. Require a clear winner.
+    if (best && best.d < 14 && second - best.d >= 6) out.set(id, best.key);
   }
   return out;
 }
