@@ -17,6 +17,7 @@ import { collection, doc, getDoc, getDocs, initializeFirestore, onSnapshot, writ
 import { toast } from 'sonner';
 import { firebaseConfig } from './firebaseConfig';
 import type { Card, DB, Deck } from './types';
+import { cleanDeckNotes } from './cardutil';
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -55,7 +56,7 @@ function mergeDB(local: DB, rDecks: (Deck & { order: number })[], rCards: Card[]
   for (const d of [...rDecks].sort((a, b) => a.order - b.order)) {
     const { order: _o, ...rest } = d;
     void _o;
-    decks.set(d.id, rest as Deck);
+    decks.set(d.id, cleanDeckNotes(rest as Deck));
   }
   for (const d of local.decks) {
     const r = decks.get(d.id);
@@ -141,7 +142,7 @@ export function useCloudSync(db: DB, setDb: (fn: (d: DB) => DB) => void, ready: 
             if (loc && (before.get(d.id) === r.decks.get(d.id) || stable(deckData(loc, d.order)) === r.decks.get(d.id))) return loc;
             const { order: _o, ...rest } = d;
             void _o;
-            return rest as Deck;
+            return cleanDeckNotes(rest as Deck);
           });
           const localOnly = cur.decks.filter((x) => !r.decks.has(x.id) && !known.has(x.id));
           return { ...cur, decks: [...fromRemote, ...localOnly] };

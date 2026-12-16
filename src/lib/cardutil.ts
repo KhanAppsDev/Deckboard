@@ -128,3 +128,10 @@ export function tokenStats(c: Card): string {
   const pt = c.power != null ? `${c.power}/${c.toughness}` : '';
   return [pt, c.keywords.join(', ')].filter(Boolean).join(' ');
 }
+
+/** Older imports wrote an "Imported from <link>" note on each deck; strip it. */
+export function cleanDeckNotes<T extends { notes?: string }>(d: T): T {
+  if (typeof d.notes !== 'string' || !/Imported from https?:\/\//.test(d.notes)) return d;
+  const notes = d.notes.replace(/^\s*Imported from https?:\/\/\S+\s*$/gm, '').trim();
+  return { ...d, notes: notes || undefined };
+}

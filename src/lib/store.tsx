@@ -6,7 +6,7 @@ import { defaultTagWeights, deckStats, scaledScores, type DeckStats } from './an
 import { mergeEntries, parseDecklist } from './parse';
 import { lookupCards, lookupNames, type LookupRequest } from './scryfall';
 import { useCloudSync, type Cloud } from './cloud';
-import { makePlaceholder, normName } from './cardutil';
+import { cleanDeckNotes, makePlaceholder, normName } from './cardutil';
 
 const DB_KEY = 'deckboard:db';
 const FH_KEY = 'deckboard:filehandle';
@@ -69,7 +69,7 @@ function migrate(raw: any): DB {
   if (!raw || typeof raw !== 'object') return base;
   // older imports wrote an "Imported from <link>" note on each deck; drop it
   const decks = Array.isArray(raw.decks)
-    ? raw.decks.map((d: any) => (typeof d.notes === 'string' && /Imported from https?:\/\//.test(d.notes) ? { ...d, notes: d.notes.replace(/^\s*Imported from https?:\/\/\S+\s*$/gm, '').trim() || undefined } : d))
+    ? raw.decks.map((d: any) => cleanDeckNotes(d))
     : base.decks;
   return {
     ...base,
