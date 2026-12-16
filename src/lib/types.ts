@@ -1,0 +1,81 @@
+export type Axis = 'atk' | 'sup' | 'ctl' | 'def';
+export const AXES: Axis[] = ['atk', 'sup', 'ctl', 'def'];
+export const AXIS_LABEL: Record<Axis, string> = {
+  atk: 'Attacking',
+  sup: 'Supporting',
+  ctl: 'Controlling',
+  def: 'Defending',
+};
+
+export interface Card {
+  key: string; // normalized name, lowercase
+  name: string;
+  manaCost: string;
+  cmc: number;
+  typeLine: string;
+  types: string[]; // Creature, Instant, ...
+  subtypes: string[];
+  supertypes: string[];
+  power?: string;
+  toughness?: string;
+  loyalty?: string;
+  oracle: string;
+  keywords: string[]; // lowercase
+  colors: string[]; // W U B R G
+  colorIdentity: string[];
+  imageSmall?: string;
+  imageNormal?: string;
+  scryfallUri?: string;
+  isCustom: boolean;
+  isToken?: boolean;
+  set?: string;
+  rarity?: string;
+  updatedAt?: number;
+}
+
+export type Section = 'main' | 'commander' | 'side';
+
+export interface Entry {
+  name: string; // as typed (display)
+  key: string;
+  qty: number;
+  section: Section;
+}
+
+export type DeckKind = 'player' | 'horde';
+
+export interface Deck {
+  id: string;
+  name: string;
+  kind: DeckKind;
+  entries: Entry[];
+  notes?: string;
+  hidden?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TagOverride {
+  add: string[];
+  remove: string[];
+}
+
+export interface Settings {
+  tagWeights: Record<string, number>;
+  hordeEvasionWeight: number;
+  hordeExtraKeywords: string[]; // counted as evasion-ish for difficulty
+  scoreScale: 'relative' | 'absolute';
+  hoverSize: number;
+}
+
+export interface DB {
+  version: 1;
+  decks: Deck[];
+  cards: Record<string, Card>;
+  overrides: Record<string, TagOverride>;
+  settings: Settings;
+}
+
+export type ViewMode = 'list' | 'visual' | 'stacks' | 'curve';
+export type GroupBy = 'type' | 'mv' | 'color' | 'creature' | 'role' | 'power' | 'none';
+export type OrderBy = 'mv' | 'name' | 'power' | 'toughness' | 'score';

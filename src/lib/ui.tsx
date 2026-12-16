@@ -1,0 +1,21 @@
+import { createContext, useContext } from 'react';
+import type { Card, DeckKind } from './types';
+
+export interface UI {
+  openDeck: (id: string) => void;
+  openCard: (key: string, deckId?: string) => void;
+  editDeckList: (id: string | null, kind?: DeckKind) => void;
+  editCustom: (card: Partial<Card> | null, renameFrom?: string) => void;
+  setFilter: (q: string) => void;
+  setTab: (t: Tab) => void;
+  openSettings: () => void;
+  openCommand: () => void;
+}
+export type Tab = 'board' | 'analysis' | 'cards' | 'compare';
+
+export const UICtx = createContext<UI | null>(null);
+export const useUI = () => {
+  const u = useContext(UICtx);
+  if (!u) throw new Error('no ui');
+  return u;
+};
