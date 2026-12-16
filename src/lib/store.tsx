@@ -67,9 +67,14 @@ export const useStore = () => {
 function migrate(raw: any): DB {
   const base = emptyDB();
   if (!raw || typeof raw !== 'object') return base;
+  // older imports wrote an "Imported from <link>" note on each deck; drop it
+  const decks = Array.isArray(raw.decks)
+    ? raw.decks.map((d: any) => (typeof d.notes === 'string' && /Imported from https?:\/\//.test(d.notes) ? { ...d, notes: d.notes.replace(/^\s*Imported from https?:\/\/\S+\s*$/gm, '').trim() || undefined } : d))
+    : base.decks;
   return {
     ...base,
     ...raw,
+    decks,
     settings: { ...base.settings, ...(raw.settings ?? {}), tagWeights: { ...base.settings.tagWeights, ...(raw.settings?.tagWeights ?? {}) } },
   };
 }

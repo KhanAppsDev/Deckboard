@@ -21,7 +21,7 @@ export function DeckEditor({ open, deckId, kind, prefill, onClose }: { open: boo
     setName(deck?.name ?? prefill?.name ?? '');
     setK(deck?.kind ?? prefill?.kind ?? kind);
     setList(deck ? serializeDecklist(deck.entries, db.cards) : prefill?.list ?? '');
-    setNotes(deck?.notes ?? (prefill?.source ? `Imported from ${prefill.source}` : ''));
+    setNotes(deck?.notes ?? '');
     setShowImport(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, deckId, prefill]);
