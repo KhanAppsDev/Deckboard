@@ -72,8 +72,9 @@ export const TAGS: TagDef[] = [
   { id: 'pump', axis: 'atk', label: 'Pump / anthem', weight: 1, test: (_c, o) => /creatures you control get \+\d|(gets?|get) \+\d+\/\+\d+|double strike/.test(o) && !/-\d+\/-\d+/.test(o) },
   { id: 'gear', axis: 'atk', label: 'Equipment / aura', weight: 1, test: (c, o) => c.subtypes.includes('Equipment') || /equipped creature gets \+/.test(o) },
   { id: 'attack-trigger', axis: 'atk', label: 'Attack / combat-damage trigger', weight: 1, test: (_c, o) => /whenever [^.]*(attacks|deals combat damage to a player)/.test(o) && !/attacks you/.test(o) },
+  { id: 'haste', axis: 'atk', label: 'Haste', weight: 0.5, test: (c, o) => kw(c, 'haste') || /(have|gains?) haste/.test(o) },
   { id: 'extra-combat', axis: 'atk', label: 'Extra combat', weight: 2, test: (_c, o) => /additional combat/.test(o) },
-  { id: 'burn-face', axis: 'atk', label: 'Direct damage', weight: 1.5, test: (_c, o) => /damage to (any target|each opponent|target player|target opponent|that player|defending player|each player)/.test(o) },
+  { id: 'burn-face', axis: 'atk', label: 'Direct damage', weight: 1.5, test: (_c, o) => /damage( equal to [^.]{1,40}?)? to (any target|each opponent|target player|target opponent|that player|defending player|each player)/.test(o) },
   { id: 'mill', axis: 'atk', label: 'Mill', weight: 1.5, test: (_c, o) => /(player|opponent)s? mills?|mills? (that|those|target) |(each|target) (player|opponent)[^.]*mills?/.test(o) && !/^you mill|you may mill/.test(o) },
   { id: 'drain', axis: 'atk', label: 'Life loss', weight: 1.5, test: (_c, o) => /(each opponent|target (player|opponent)|that player|defending player|each other player|opponent) loses? (\d+|x|that much|life)/.test(o) },
 
@@ -82,10 +83,10 @@ export const TAGS: TagDef[] = [
     id: 'wipe', axis: 'ctl', label: 'Mass removal', weight: 4,
     test: (c, o) =>
       (c.keywords.includes('overload') && /destroy|exile|return|damage|gets? -\d/.test(o)) ||
-      /(destroy|exile|return) (all|each)( other)? ((non\w+|tapped|untapped|attacking|blocking|other) )*(creatures?|nonland permanents|permanents)|(all|each)( other)? creatures?[^.]{0,40} gets? -\d|creatures (your opponents control|you don't control|enchanted player controls|target (player|opponent) controls|that player controls) gets? -\d|damage to (each|all)( other)? creatures?|damage to each (opponent and each )?creature|and each other creature|radiance|divided as you choose|each opponent sacrifices|(destroy|exile|return|damage to|sacrifices?) (up to (two|three|four|five|x)|any number of) target creatures|(up to (two|three|four|five|x)|any number of) target creatures[^.]*(get -|can't block|can't attack|deals? damage)/.test(o),
+      /(destroy|exile|return) (all|each)( other)? ((non\w+|tapped|untapped|attacking|blocking|other) )*(creatures?|nonland permanents|permanents)|(all|each)( other)? creatures?[^.]{0,40} gets? -\d|creatures (that aren't|that are not|other than)[^.]{0,40} get -\d|-1\/-1 counters? on each creature|creatures (your opponents control|you don't control|enchanted player controls|target (player|opponent) controls|that player controls) gets? -\d|damage to (each|all)( other)? creatures?|damage to each (opponent and each )?creature|and each other creature|radiance|divided as you choose|each opponent sacrifices|(destroy|exile|return|damage to|sacrifices?) (up to (two|three|four|five|x)|any number of) target creatures|(up to (two|three|four|five|x)|any number of) target creatures[^.]*(get -|can't block|can't attack|deals? damage)/.test(o),
   },
-  { id: 'removal', axis: 'ctl', label: 'Targeted removal', weight: 1.5, test: (_c, o) => /(destroy|exile) target (creature|permanent|nonland|artifact|enchantment|attacking|tapped|nontoken)|damage to (any target|target creature)|target creature [^.]*gets -\d|fights? (target|another|up to)|put target creature on (top|the bottom)|enchanted (creature|permanent)[^.]*(gets -\d|loses all|can't block|can't attack|base power and toughness 0)/.test(o) },
-  { id: 'engine', axis: 'ctl', label: 'Repeatable removal', weight: 2, test: (_c, o) => /(\{t\}|whenever)[^.]*(deals? \d+ damage to (any target|target creature|each creature)|gets? -\d+\/-\d+|destroy target creature)/.test(o) || /whenever[^.]*creatures your opponents control get -/.test(o) },
+  { id: 'removal', axis: 'ctl', label: 'Targeted removal', weight: 1.5, test: (_c, o) => /(destroy|exile) target (creature|permanent|nonland|artifact|enchantment|attacking|tapped|nontoken)|damage( equal to [^.]{1,40}?)? to (any target|target ((attacking|blocking|tapped) )*(or (attacking|blocking) )?creature)|target creature [^.]*gets [-+]\d+\/-\d|target creature [^.]*gets -\d|-1\/-1 counters? on (target|up to (one|two|three)) |fights? (target|another|up to)|put target creature on (top|the bottom)|enchanted (creature|permanent)[^.]*(gets -\d|loses all|can't block|can't attack|base power and toughness 0)/.test(o) },
+  { id: 'engine', axis: 'ctl', label: 'Repeatable removal', weight: 2, test: (_c, o) => /(\{t\}|whenever|at the beginning)[^.]*(deals? \d+ damage to (any target|target creature|each creature)|gets? -\d+\/-\d+|destroy target creature|-1\/-1 counter on target creature)/.test(o) || /whenever[^.]*creatures your opponents control get -/.test(o) },
   { id: 'edict', axis: 'ctl', label: 'Edict / sacrifice', weight: 1, test: (_c, o) => /(target|each) (player|opponent) sacrifices/.test(o) },
   { id: 'bounce', axis: 'ctl', label: 'Bounce', weight: 0.75, test: (_c, o) => /return (target|up to|all|each) [^.]*to (its|their) owner'?s'? hand/.test(o) },
   { id: 'tapdown', axis: 'ctl', label: 'Tap / freeze', weight: 0.75, test: (c, o) => !massTap(c, o) && /tap (target|up to|all)|doesn't untap|don't untap/.test(o) },
@@ -94,14 +95,17 @@ export const TAGS: TagDef[] = [
 
   // Supporting: helping the other players
   { id: 'team', axis: 'sup', label: 'Helps teammates', weight: 2, test: (_c, o) => /(each player|target player|each other player|another target player|teammate|each of your opponents and you|you and target)[^.]*(draws?|gains?|adds?|untaps?|creates?|searches|puts?|returns?|may )/.test(o) },
-  { id: 'lifegain', axis: 'sup', label: 'Healing', weight: 1, test: (c, o) => kw(c, 'lifelink') || /gains? (\d+|x|that much) life|gain life/.test(o) },
+  { id: 'lifegain', axis: 'sup', label: 'Healing', weight: 1, test: (c, o) => kw(c, 'lifelink') || /gains? (\d+|x|that much) life|gain life|double [^.]*life total|food token/.test(o) },
   // tapping the whole horde stops its attack for a turn: that's a fog, not removal
   { id: 'fog', axis: 'sup', label: 'Fog / tap them all', weight: 1.5, test: (c, o) => /prevent all (combat )?damage/.test(o) || massTap(c, o) },
-  { id: 'protect-other', axis: 'sup', label: 'Protects others', weight: 1, test: (_c, o) => /target (creature|permanent)[^.]* (gains?|gets|have) [^.]*(hexproof|indestructible|protection|shroud)/.test(o) },
-  { id: 'ramp', axis: 'sup', label: 'Ramp', weight: 1, test: (c, o) => !c.types.includes('Land') && (/add \{|add one mana|add (two|three|x) mana|treasure token/.test(o) || /search your library for [^.]*land/.test(o)) },
+  { id: 'protect-other', axis: 'sup', label: 'Protects others', weight: 1, test: (_c, o) => /target (creature|permanent)[^.]* (gains?|gets|have) [^.]*(hexproof|indestructible|protection|shroud)|enchanted (creature|permanent|commander)[^.]* (has|gains?) [^.]*(hexproof|indestructible|protection|shroud)|regenerate target/.test(o) },
+  { id: 'ramp', axis: 'sup', label: 'Ramp', weight: 1, test: (c, o) => !c.types.includes('Land') && (/adds? \{|adds? one mana|adds? (two|three|x) mana|treasure token|play an additional land|put (a|that) land card [^.]*onto the battlefield/.test(o) || /search your library for [^.]*land/.test(o)) },
+  // cheaper spells are ramp you don't have to play: Goblin Electromancer, Starfield Mystic, the Bannerets
+  { id: 'cost', axis: 'sup', label: 'Cost reducer', weight: 0.75, test: (_c, o) => /spells? (you cast )?costs? \{\d+\} less|cost \{\d+\} less to cast|costs? \{[\dx]\} less to (cast|activate)/.test(o) },
+  { id: 'selection', axis: 'sup', label: 'Card selection', weight: 0.5, test: (_c, o) => /\bscry\b|\bsurveil\b|investigate|clue token|look at the top|reveal (the top|cards from the top)|exile the top [^.]* you may (play|cast)|(play|cast) [^.]* from the top of your library|copy (it|that spell|target (instant|sorcery))|cast the copy/.test(o) },
   { id: 'draw', axis: 'sup', label: 'Card draw', weight: 1, test: (_c, o) => /draws? (a|an|one|two|three|four|x|that many) cards?/.test(o) },
   { id: 'tutor', axis: 'sup', label: 'Tutor', weight: 0.75, test: (_c, o) => /search your library for (a|an|up to)/.test(o) && !/land/.test(o) },
-  { id: 'recursion', axis: 'sup', label: 'Recursion', weight: 0.75, test: (_c, o) => /return [^.]*from (your|a|their) graveyard/.test(o) },
+  { id: 'recursion', axis: 'sup', label: 'Recursion', weight: 0.75, test: (_c, o) => /return [^.]*from (your|a|their) graveyard|return (that card|it) to the battlefield|persist|undying/.test(o) },
 
   // Defending (Tank): lots of blockers, or good ones
   // tokens: small ones are expendable chump blockers (Tank); big ones are real attackers (DPS)
@@ -114,7 +118,7 @@ export const TAGS: TagDef[] = [
   // vigilance lets a creature attack and still be around: an attacker's keyword
   { id: 'vigilance', axis: 'atk', label: 'Vigilance', weight: 0.75, test: (c, o) => kw(c, 'vigilance') || /have vigilance/.test(o) },
   { id: 'protect', axis: 'def', label: 'Team protection', weight: 1.25, test: (c, o) => kw(c, 'indestructible') || /creatures you control (gain|have|get)[^.]*(indestructible|hexproof|protection)/.test(o) },
-  { id: 'deterrent', axis: 'def', label: 'Punishes attackers', weight: 1.25, test: (_c, o) => /attacks you|can't attack( you)?\b|attacking creature[^.]*(gets|deals)|whenever [^.]*blocks/.test(o) },
+  { id: 'deterrent', axis: 'def', label: 'Punishes attackers', weight: 1.25, test: (_c, o) => /attacks you|can't attack( you)?\b|attacking creature[^.]*(gets|deals)|whenever [^.]*blocks|can block (an additional|any number|additional)/.test(o) },
 ];
 
 export const TAG_BY_ID = Object.fromEntries(TAGS.map((t) => [t.id, t]));
@@ -361,7 +365,7 @@ export function upgradeSettings<T extends Partial<Settings>>(st: T): T {
 }
 
 /** Bump when the role tags change, so saved weights reset to the new defaults. */
-export const TAG_MODEL = 5;
+export const TAG_MODEL = 6;
 
 export const ROLE_NAME: Record<Axis, string> = { atk: 'DPS', sup: 'Support', ctl: 'CC', def: 'Tank' };
 
