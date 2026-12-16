@@ -38,6 +38,28 @@ export function blockFactor(c: Card): number {
   return Math.min(1.5, f);
 }
 
+/** Power at or above this makes a token an attacker rather than a chump blocker. */
+export const BIG_TOKEN_POWER = 3;
+
+/**
+ * Creature tokens a card makes: for each "create … token" sentence, is the token
+ * big (power ≥ BIG_TOKEN_POWER, X/X, or a copy of a creature) and are there several?
+ */
+export function tokenMakes(o: string): { big: boolean; many: boolean }[] {
+  const out: { big: boolean; many: boolean }[] = [];
+  for (const sent of o.split(/[.\n]/)) {
+    if (!/creates?\b/.test(sent)) continue;
+    const copy = /token that's a copy of|tokens? that are copies of/.test(sent) && !/artifact|treasure|clue|food|land/.test(sent.replace(/creature/, ''));
+    if (!/creature tokens?/.test(sent) && !copy) continue;
+    const m = sent.match(/(\d+|x|\*)\/(\d+|x|\*)/);
+    const p = m ? m[1] : null;
+    const big = copy || p === 'x' || p === '*' || (p != null && parseInt(p, 10) >= BIG_TOKEN_POWER);
+    const many = /create[s]? (two|three|four|five|six|x|a number of|that many|twice)|for each/.test(sent);
+    out.push({ big, many });
+  }
+  return out;
+}
+
 export const TAGS: TagDef[] = [
   // Attacking (DPS): damage, mill and life loss all hurt a horde
   { id: 'evasion', axis: 'atk', label: 'Evasive attacker', weight: 1.5, test: (c) => isCreature(c) && hasEvasion(c) },
@@ -76,8 +98,10 @@ export const TAGS: TagDef[] = [
   { id: 'recursion', axis: 'sup', label: 'Recursion', weight: 0.75, test: (_c, o) => /return [^.]*from (your|a|their) graveyard/.test(o) },
 
   // Defending (Tank): lots of blockers, or good ones
-  { id: 'tokens', axis: 'def', label: 'Makes blockers', weight: 1.5, test: (_c, o) => /create[s]? [^.]*creature tokens?/.test(o) },
-  { id: 'many-tokens', axis: 'def', label: 'Makes many blockers', weight: 1, test: (_c, o) => /create[s]? (two|three|four|five|x|a number of|that many)[^.]*creature tokens/.test(o) },
+  // tokens: small ones are expendable chump blockers (Tank); big ones are real attackers (DPS)
+  { id: 'tokens', axis: 'def', label: 'Makes chump blockers', weight: 1.5, test: (_c, o) => tokenMakes(o).some((t) => !t.big) },
+  { id: 'many-tokens', axis: 'def', label: 'Makes many chump blockers', weight: 1, test: (_c, o) => tokenMakes(o).some((t) => !t.big && t.many) },
+  { id: 'army', axis: 'atk', label: 'Makes attacking tokens', weight: 2, test: (_c, o) => tokenMakes(o).some((t) => t.big) },
   { id: 'wall', axis: 'def', label: 'Blocker body', weight: 1.25, test: (c) => isCreature(c) && (kw(c, 'defender') || num(c.toughness) > num(c.power)) },
   { id: 'tough', axis: 'def', label: 'High toughness', weight: 1, test: (c) => isCreature(c) && num(c.toughness) >= 5 },
   { id: 'reach', axis: 'def', label: 'Reach', weight: 1, test: (c) => kw(c, 'reach') },
@@ -330,7 +354,7 @@ export function upgradeSettings<T extends Partial<Settings>>(st: T): T {
 }
 
 /** Bump when the role tags change, so saved weights reset to the new defaults. */
-export const TAG_MODEL = 2;
+export const TAG_MODEL = 3;
 
 export const ROLE_NAME: Record<Axis, string> = { atk: 'DPS', sup: 'Support', ctl: 'Control', def: 'Tank' };
 
