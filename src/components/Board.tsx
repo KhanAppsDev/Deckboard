@@ -48,12 +48,12 @@ export function Board({ decks, view, group, order, pred, hideNonMatch }: BoardPr
     );
   }
   return (
-    <div className="flex-1 overflow-auto">
+    <div className="flex-1 overflow-auto snap-x snap-mandatory md:snap-none scroll-px-3">
       <div className="flex gap-3 p-3 items-start min-w-min">
         {decks.map((d) => (
           <DeckColumn key={d.id} deck={d} view={view} group={view === 'curve' ? 'mv' : group} order={order} pred={pred} hideNonMatch={hideNonMatch} />
         ))}
-        <div className="w-40 shrink-0 flex flex-col gap-2 pt-1">
+        <div className="w-40 shrink-0 snap-start flex flex-col gap-2 pt-1">
           <button className="btn justify-center" onClick={() => editDeckList(null, 'player')}>+ Player deck</button>
           <button className="btn justify-center" onClick={() => editDeckList(null, 'horde')}>+ Horde deck</button>
         </div>
@@ -78,7 +78,7 @@ const DeckColumn = memo(function DeckColumn({ deck, view, group, order, pred, hi
   const click = (r: Row) => (r.card.typeLine === 'Unknown' ? editCustom(r.card, r.entry.key) : openCard(r.card.key, deck.id));
 
   return (
-    <section className="shrink-0 rounded-md border border-line bg-surface flex flex-col" style={{ width: colWidth(view) }}>
+    <section className="shrink-0 snap-start rounded-md border border-line bg-surface flex flex-col" style={{ width: `min(${colWidth(view)}px, calc(100vw - 44px))` }}>
       <DeckHeader deck={deck} st={st} sc={sc} matchCount={matchCount} view={view} />
       <div className="px-1.5 pb-2">
         {groups.map((g) => (
@@ -133,7 +133,7 @@ function CardRow({ r, dim, onClick }: { r: Row; dim: boolean; onClick: () => voi
       <button
         onClick={onClick}
         {...hoverProps(unknown ? undefined : r.card)}
-        className="w-full flex items-center gap-1.5 h-[22px] pl-0 pr-1 rounded-sm hover:bg-raised text-left transition-opacity group"
+        className="card-row w-full flex items-center gap-1.5 h-[22px] pl-0 pr-1 rounded-sm hover:bg-raised text-left transition-opacity group"
         style={{ opacity: dim ? 0.22 : 1 }}
       >
         <span className="w-[3px] self-stretch my-[3px] rounded-full shrink-0" style={{ background: unknown ? 'var(--atk)' : colorVar(r.card) }} />

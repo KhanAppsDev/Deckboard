@@ -5,6 +5,7 @@ import type { Card, DB, Deck, DeckKind, Entry, Settings, TagOverride } from './t
 import { defaultTagWeights, deckStats, scaledScores, type DeckStats } from './analysis';
 import { mergeEntries, parseDecklist } from './parse';
 import { lookupCards, lookupNames, type LookupRequest } from './scryfall';
+import { useCloudSync, type Cloud } from './cloud';
 import { makePlaceholder, normName } from './cardutil';
 
 const DB_KEY = 'deckboard:db';
@@ -36,6 +37,7 @@ interface Store {
   scores: Map<string, Record<'atk' | 'sup' | 'ctl' | 'def', number>>;
   fileName: string | null;
   saveState: 'saved' | 'saving' | 'unsaved' | 'needs-permission';
+  cloud: Cloud;
   createDeck: (name: string, kind: DeckKind, list: string) => Promise<Deck>;
   updateDeckList: (id: string, list: string) => Promise<void>;
   patchDeck: (id: string, patch: Partial<Deck>) => void;
@@ -146,6 +148,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [db, ready, fh]);
 
   const mutate = useCallback((fn: (d: DB) => DB) => setDb((d) => fn(d)), []);
+  const cloud = useCloudSync(db, mutate, ready);
 
   /**
    * Resolve parsed entries to cards: exact printings (set + number) first, then names.
@@ -218,8 +221,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     if (ambiguous.size) {
       toast.warning(`Several different "${[...ambiguous].join('", "')}" tokens`, {
-        description: 'The list doesn\'t say which version each line is, so they were kept apart. Click each one (shown in red) to set its stats — or import with set codes / the Moxfield button so they\'re filled in automatically.',
-        duration: 14000,
+        description: 'The list doesn\'t say which version each line is, so they were kept apart. Tap each red one to set its stats — or in Moxfield use Export → "Copy for Moxfield" and paste that instead; it fills them in automatically.',
+        duration: 10000,
       });
     }
     if (guessedTokens.size) {
@@ -441,7 +444,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const scores = useMemo(() => scaledScores(stats, db.decks, db.settings), [stats, db.decks, db.settings]);
 
   const value: Store = {
-    db, ready, stats, scores, fileName: fh?.name ?? null, saveState,
+    db, ready, stats, scores, fileName: fh?.name ?? null, saveState, cloud,
     createDeck, updateDeckList, patchDeck, deleteDeck, duplicateDeck, moveDeck, upsertCard, deleteCard, setOverride, revertCard,
     updateSettings, refreshCards, replaceDB, linkFile, openFile, regrantFile, unlinkFile,
   };

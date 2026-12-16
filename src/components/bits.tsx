@@ -79,10 +79,12 @@ export const hover = {
 
 export function hoverProps(card: Card | undefined) {
   if (!card) return {};
+  // mouse only: on touch screens a tap opens the card panel instead
   return {
-    onMouseEnter: (e: React.MouseEvent) => hover.show(card, e.clientX, e.clientY),
-    onMouseMove: (e: React.MouseEvent) => hover.move(e.clientX, e.clientY),
-    onMouseLeave: () => hover.hide(),
+    onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && hover.show(card, e.clientX, e.clientY),
+    onPointerMove: (e: React.PointerEvent) => e.pointerType === 'mouse' && hover.move(e.clientX, e.clientY),
+    onPointerLeave: () => hover.hide(),
+    onPointerDown: () => hover.hide(),
   };
 }
 

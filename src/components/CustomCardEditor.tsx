@@ -102,18 +102,18 @@ export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open:
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-black/60 z-40" />
-        <Dialog.Content className="fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(880px,95vw)] max-h-[92vh] overflow-auto rounded-lg border border-line bg-surface p-5 shadow-2xl">
+        <Dialog.Content className="sheet fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(880px,95vw)] max-h-[92vh] overflow-auto rounded-lg border border-line bg-surface p-5 shadow-2xl">
           <Dialog.Title className="font-display text-xl font-semibold">{fromScryfall ? `Edit ${initial?.name}` : initial?.typeLine === 'Unknown' ? `Enter stats for ${initial?.name}` : initial?.isCustom ? 'Edit custom card' : 'New custom card'}</Dialog.Title>
           <Dialog.Description className="text-mute text-[12px] mt-0.5">{fromScryfall ? 'Your changes replace this card in every deck. You can revert to the Scryfall version from the card panel.' : 'Custom cards go through the same analysis as Scryfall cards. Any deck entry with this exact name uses it.'}</Dialog.Description>
-          <div className="grid grid-cols-[1fr_260px] gap-5 mt-4">
+          <div className="grid grid-cols-1 md:grid-cols-[1fr_260px] gap-5 mt-4">
             <div className="grid grid-cols-6 gap-3 content-start">
-              <Field label="Name" className="col-span-3">
+              <Field label="Name" className="col-span-6 sm:col-span-3">
                 <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} autoFocus />
               </Field>
-              <Field label="Mana cost" className="col-span-2" hint="{2}{R}{R}">
+              <Field label="Mana cost" className="col-span-4 sm:col-span-2" hint="{2}{R}{R}">
                 <input className="input font-mono" value={f.manaCost} onChange={(e) => set('manaCost', e.target.value)} placeholder="{2}{R}" />
               </Field>
-              <Field label="Mana value" className="col-span-1">
+              <Field label="Mana value" className="col-span-2 sm:col-span-1">
                 <input className="input font-mono" value={f.mv} onChange={(e) => set('mv', e.target.value)} placeholder={String(mana.cmc)} title="Leave blank to use the mana cost" />
               </Field>
               <Field label="Type line" className="col-span-6" hint="Legendary Creature — Goblin Warrior">
@@ -131,10 +131,10 @@ export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open:
               <Field label="Rules text" className="col-span-6" hint="Use {T}, {2}{G} etc. for symbols">
                 <textarea className="textarea font-sans text-[13px] h-36" value={f.oracle} onChange={(e) => set('oracle', e.target.value)} placeholder={'Flying, haste\nWhen this creature enters, draw a card.'} />
               </Field>
-              <Field label="Extra keywords" className="col-span-4" hint={autoKw.length ? `Detected: ${autoKw.join(', ')}` : 'Comma separated'}>
+              <Field label="Extra keywords" className="col-span-6 sm:col-span-4" hint={autoKw.length ? `Detected: ${autoKw.join(', ')}` : 'Comma separated'}>
                 <input className="input" value={f.keywords} onChange={(e) => set('keywords', e.target.value)} placeholder="flying, menace" />
               </Field>
-              <Field label="Colors" className="col-span-2" hint={f.colorsManual ? 'Set by hand' : 'From mana cost'}>
+              <Field label="Colors" className="col-span-6 sm:col-span-2" hint={f.colorsManual ? 'Set by hand' : 'From mana cost'}>
                 <div className="flex gap-1">
                   {['W', 'U', 'B', 'R', 'G'].map((c) => (
                     <button

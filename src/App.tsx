@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Toaster } from 'sonner';
 import type { Card, DeckKind, GroupBy, OrderBy, ViewMode } from './lib/types';
 import { useStore, usePref } from './lib/store';
@@ -13,6 +13,7 @@ import { CardDrawer, DeckDrawer } from './components/Drawers';
 import { AnalysisView, CardsView, CompareView } from './components/Views';
 import { SettingsDialog } from './components/Settings';
 import { CommandMenu } from './components/CommandMenu';
+import { SyncButton } from './components/Sync';
 import { readImportHash, type ImportPayload } from './lib/importLink';
 
 const VIEWS: { id: ViewMode; label: string; icon: string }[] = [
@@ -35,7 +36,6 @@ export default function App() {
   const [showHelp, setShowHelp] = useState(false);
   const dFilter = useDebounced(filter, 120);
   const pred = useMemo(() => compileFilter(dFilter), [dFilter]);
-  const filterRef = useRef<HTMLInputElement>(null);
 
   const [deckOpen, setDeckOpen] = useState<string | null>(null);
   const [cardOpen, setCardOpen] = useState<string | null>(null);
@@ -77,7 +77,7 @@ export default function App() {
         setCmdOpen((o) => !o);
       } else if (e.key === '/' && !(e.target as HTMLElement).closest('input,textarea,[contenteditable]')) {
         e.preventDefault();
-        filterRef.current?.focus();
+        [...document.querySelectorAll<HTMLInputElement>('input[data-filter]')].find((el) => el.offsetParent !== null)?.focus();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -87,71 +87,84 @@ export default function App() {
   const shown = db.decks.filter((d) => !d.hidden && (scope === 'all' || d.kind === scope));
   const saveLabel = saveState === 'needs-permission' ? 'Click to allow saving' : saveState === 'saving' ? 'Saving…' : fileName ? `Saved to ${fileName}` : 'Saved in browser';
 
+  const filterBox = (
+    <>
+      <input
+        data-filter
+        className="input w-full pl-7 pr-14"
+        placeholder="Filter: t:creature  mv<=2  kw:flying  tag:removal"
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        onKeyDown={(e) => e.key === 'Escape' && setFilter('')}
+      />
+      <span className="absolute left-4 md:left-2 top-1/2 -translate-y-1/2 text-mute text-[12px] pointer-events-none">⌕</span>
+      <div className="absolute right-3 md:right-1 top-1/2 -translate-y-1/2 flex items-center gap-1">
+        {filter && <button className="text-mute hover:text-ink px-1" onClick={() => setFilter('')} aria-label="Clear filter">✕</button>}
+        <button className="kbd hover:text-ink" onClick={() => setShowHelp((x) => !x)} title="Filter syntax">?</button>
+      </div>
+      {showHelp && <FilterHelp onPick={(q) => { setFilter(q); setShowHelp(false); }} onClose={() => setShowHelp(false)} />}
+    </>
+  );
+
   return (
     <UICtx.Provider value={ui}>
       <div className="h-full flex flex-col">
         <header className="border-b border-line bg-surface">
-          <div className="flex items-center gap-3 px-3 h-12">
+          <div className="flex items-center gap-2 md:gap-3 px-3 h-12">
             <div className="flex items-baseline gap-2 shrink-0">
               <span className="font-display text-[20px] font-semibold tracking-tight">Deckboard</span>
-              <span className="text-mute text-[11px] font-mono">{db.decks.length} decks</span>
+              <span className="text-mute text-[11px] font-mono hidden sm:inline">{db.decks.length} decks</span>
             </div>
-            <nav className="flex gap-0.5 ml-2">
-              {(['board', 'analysis', 'cards', 'compare'] as Tab[]).map((t) => (
-                <button key={t} onClick={() => setTab(t)} className={'px-2.5 h-7 rounded text-[13px] capitalize ' + (tab === t ? 'bg-raised text-ink' : 'text-mute hover:text-ink')}>
-                  {t === 'cards' ? 'Cards' : t}
-                </button>
-              ))}
+            <nav className="hidden md:flex gap-0.5 ml-2">
+              <Tabs tab={tab} setTab={setTab} />
             </nav>
-            <div className="relative flex-1 max-w-[560px] ml-2">
-              <input
-                ref={filterRef}
-                className="input w-full pl-7 pr-14"
-                placeholder='Filter: t:creature mv<=2   o:draw   kw:flying   tag:removal   is:custom'
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                onKeyDown={(e) => e.key === 'Escape' && setFilter('')}
-              />
-              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-mute text-[12px]">⌕</span>
-              <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                {filter && <button className="text-mute hover:text-ink px-1" onClick={() => setFilter('')} aria-label="Clear filter">✕</button>}
-                <button className="kbd hover:text-ink" onClick={() => setShowHelp((s) => !s)} title="Filter syntax">?</button>
-              </div>
-              {showHelp && <FilterHelp onPick={(q) => { setFilter(q); setShowHelp(false); }} onClose={() => setShowHelp(false)} />}
+            <div className="hidden md:block relative flex-1 max-w-[560px] ml-2">
+              {filterBox}
             </div>
             <div className="flex-1" />
-            <button className={'text-[11.5px] ' + (saveState === 'needs-permission' ? 'text-accent' : 'text-mute')} onClick={() => (saveState === 'needs-permission' ? store.regrantFile() : setSettingsOpen(true))}>
+            <button className={'hidden lg:inline text-[11.5px] ' + (saveState === 'needs-permission' ? 'text-accent' : 'text-mute')} onClick={() => (saveState === 'needs-permission' ? store.regrantFile() : setSettingsOpen(true))}>
               {saveLabel}
             </button>
-            <button className="btn" onClick={() => setCmdOpen(true)}>
-              Search <span className="kbd">Ctrl K</span>
+            <SyncButton />
+            <button className="btn" onClick={() => setCmdOpen(true)} aria-label="Search">
+              <span className="hidden sm:inline">Search</span>
+              <span className="sm:hidden">⌕</span>
+              <span className="kbd hidden lg:inline-flex">Ctrl K</span>
             </button>
-            <button className="btn" onClick={() => setCustom({ open: true, card: null })}>+ Custom card</button>
+            <button className="btn hidden lg:inline-flex" onClick={() => setCustom({ open: true, card: null })}>+ Custom card</button>
             <button className="btn btn-primary" onClick={() => setEditor({ open: true, id: null, kind: 'player', prefill: null })}>+ Deck</button>
-            <button className="btn btn-ghost" onClick={() => setSettingsOpen(true)} aria-label="Settings">⚙</button>
+            <button className="btn btn-ghost px-2" onClick={() => setSettingsOpen(true)} aria-label="Settings">⚙</button>
           </div>
+          <nav className="md:hidden grid grid-cols-4 gap-1 px-2 pb-2">
+            <Tabs tab={tab} setTab={setTab} />
+          </nav>
+          {tab !== 'compare' && (
+            <div className="md:hidden relative px-2 pb-2">
+              {filterBox}
+            </div>
+          )}
 
           {(tab === 'board' || tab === 'analysis') && (
-            <div className="flex items-center gap-2 px-3 h-10 border-t border-line text-[12.5px]">
+            <div className="flex items-center gap-2 px-3 h-11 border-t border-line text-[12.5px] overflow-x-auto whitespace-nowrap">
               <Seg value={scope} onChange={setScope} options={[['all', 'All decks'], ['player', 'Players'], ['horde', 'Horde']]} />
               {tab === 'board' && (
                 <>
                   <span className="w-px h-5 bg-line mx-1" />
                   <Seg value={view} onChange={setView} options={VIEWS.map((v) => [v.id, `${v.icon}  ${v.label}`])} />
                   <span className="w-px h-5 bg-line mx-1" />
-                  <label className="flex items-center gap-1.5 text-mute">
-                    Group
+                  <label className="flex items-center gap-1.5 text-mute shrink-0">
+                    <span className="hidden sm:inline">Group</span>
                     <select className="select" value={view === 'curve' ? 'mv' : group} disabled={view === 'curve'} onChange={(e) => setGroup(e.target.value as GroupBy)}>
                       {(Object.keys(GROUP_LABEL) as GroupBy[]).map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
                     </select>
                   </label>
-                  <label className="flex items-center gap-1.5 text-mute">
-                    Order
+                  <label className="flex items-center gap-1.5 text-mute shrink-0">
+                    <span className="hidden sm:inline">Order</span>
                     <select className="select" value={order} onChange={(e) => setOrder(e.target.value as OrderBy)}>
                       {(Object.keys(ORDER_LABEL) as OrderBy[]).map((o) => <option key={o} value={o}>{ORDER_LABEL[o]}</option>)}
                     </select>
                   </label>
-                  <label className="flex items-center gap-1.5 text-mute cursor-pointer ml-1">
+                  <label className="flex items-center gap-1.5 text-mute cursor-pointer ml-1 shrink-0">
                     <input type="checkbox" className="accent-[var(--accent)]" checked={hideNon} onChange={(e) => setHideNon(e.target.checked)} />
                     Hide non-matching
                   </label>
@@ -181,14 +194,26 @@ export default function App() {
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <CommandMenu open={cmdOpen} onClose={() => setCmdOpen(false)} />
       <HoverLayer />
-      <Toaster theme="dark" position="bottom-right" toastOptions={{ style: { background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)', fontFamily: 'inherit' } }} />
+      <Toaster theme="dark" position={window.innerWidth < 640 ? "bottom-center" : "bottom-right"} toastOptions={{ style: { background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)', fontFamily: 'inherit' } }} />
     </UICtx.Provider>
+  );
+}
+
+function Tabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
+  return (
+    <>
+      {(['board', 'analysis', 'cards', 'compare'] as Tab[]).map((t) => (
+        <button key={t} onClick={() => setTab(t)} className={'px-2.5 h-8 md:h-7 rounded text-[13px] capitalize ' + (tab === t ? 'bg-raised text-ink' : 'text-mute hover:text-ink')}>
+          {t}
+        </button>
+      ))}
+    </>
   );
 }
 
 function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: [T, string][] }) {
   return (
-    <div className="flex rounded border border-line overflow-hidden h-7">
+    <div className="flex shrink-0 rounded border border-line overflow-hidden h-8 md:h-7">
       {options.map(([v, l]) => (
         <button key={v} onClick={() => onChange(v)} className={'px-2.5 text-[12.5px] whitespace-pre ' + (value === v ? 'bg-raised text-ink' : 'bg-bg text-mute hover:text-ink')}>
           {l}
@@ -213,12 +238,12 @@ const EXAMPLES: [string, string][] = [
 
 function FilterHelp({ onPick, onClose }: { onPick: (q: string) => void; onClose: () => void }) {
   return (
-    <div className="absolute z-30 top-9 left-0 w-[520px] rounded-md border border-line bg-surface shadow-2xl p-3 text-[12px]">
+    <div className="absolute z-30 top-9 left-0 w-[min(520px,calc(100vw-16px))] max-h-[70vh] overflow-auto rounded-md border border-line bg-surface shadow-2xl p-3 text-[12px]">
       <div className="flex justify-between mb-2">
         <span className="label">Filter syntax</span>
         <button className="text-mute hover:text-ink" onClick={onClose}>✕</button>
       </div>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-mute mb-3 font-mono text-[11.5px]">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-mute mb-3 font-mono text-[11.5px]">
         <span><b className="text-ink">t:</b> type line</span>
         <span><b className="text-ink">o:</b> rules text</span>
         <span><b className="text-ink">mv</b> = &lt; &gt; &lt;= &gt;=</span>

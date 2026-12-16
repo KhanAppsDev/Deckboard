@@ -37,7 +37,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-black/60 z-40" />
-        <Dialog.Content className="fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(820px,95vw)] max-h-[90vh] overflow-auto rounded-lg border border-line bg-surface p-5 shadow-2xl">
+        <Dialog.Content className="sheet fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(820px,95vw)] max-h-[90vh] overflow-auto rounded-lg border border-line bg-surface p-5 shadow-2xl">
           <div className="flex justify-between items-start">
             <Dialog.Title className="font-display text-xl font-semibold">Settings</Dialog.Title>
             <button className="btn btn-ghost" onClick={onClose} aria-label="Close">✕</button>
@@ -48,7 +48,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             <h3 className="label mb-2">Saving</h3>
             <div className="rounded-md border border-line bg-bg p-3 text-[12.5px]">
               <p className="text-mute mb-2">
-                Your data is always kept in this browser. {fsSupported ? 'You can also link a file on your computer; every change is then written to it automatically, so it survives clearing the browser and you can move it between machines.' : 'Use Export to keep a backup file.'}
+                {s.cloud.user ? `Signed in as ${s.cloud.user.email} — everything syncs to the cloud automatically. ` : 'Sign in with Google (top bar) to sync across devices. '}Your data is also kept in this browser. {fsSupported ? 'You can also link a file on your computer; every change is then written to it automatically, so it survives clearing the browser and you can move it between machines.' : 'Use Export to keep a backup file.'}
               </p>
               <div className="flex flex-wrap gap-2 items-center">
                 {fsSupported && (
@@ -72,7 +72,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             </div>
           </section>
 
-          <section className="mt-5 grid grid-cols-2 gap-4">
+          <section className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <h3 className="label mb-2">Score scale</h3>
               <div className="flex rounded border border-line overflow-hidden h-7 w-fit">
@@ -119,7 +119,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
               <button className="text-[11.5px] text-mute hover:text-accent" onClick={() => updateSettings({ tagWeights: defaultSettings().tagWeights })}>Reset weights</button>
             </div>
             <p className="text-[11.5px] text-mute mb-2">Each tag a card has adds its weight to that axis. Creatures also add 0.35 × power to Attacking and 0.25 × toughness to Defending. Totals are averaged per 10 non-land cards.</p>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {AXES.map((a) => (
                 <div key={a} className="rounded-md border border-line bg-bg p-2.5">
                   <div className="text-[12px] font-semibold mb-1.5" style={{ color: `var(--${a})` }}>{AXIS_LABEL[a]}</div>

@@ -32,7 +32,7 @@ export function DeckEditor({ open, deckId, kind, prefill, onClose }: { open: boo
 
   async function save() {
     if (isDeckSiteUrl(list)) {
-      toast.error('Deck sites block reading a link directly — use the Send to Deckboard bookmark shown above.');
+      toast.error('Deck sites block reading a link directly — use Moxfield\'s "Copy for Moxfield" export and paste the list instead.');
       return;
     }
     if (!parsed.entries.length) {
@@ -60,10 +60,10 @@ export function DeckEditor({ open, deckId, kind, prefill, onClose }: { open: boo
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-black/60 z-40" />
-        <Dialog.Content className="fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(860px,94vw)] max-h-[90vh] overflow-auto rounded-lg border border-line bg-surface p-5 shadow-2xl">
+        <Dialog.Content className="sheet fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(860px,94vw)] max-h-[90vh] overflow-auto rounded-lg border border-line bg-surface p-5 shadow-2xl">
           <Dialog.Title className="font-display text-xl font-semibold">{deck ? 'Edit deck' : 'New deck'}</Dialog.Title>
           <Dialog.Description className="text-mute text-[12px] mt-0.5">Paste or type a list. Arena, MTGO and plain "4 Card Name" formats all work.</Dialog.Description>
-          <div className="grid grid-cols-[1fr_auto] gap-3 mt-4">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 mt-4">
             <label className="flex flex-col gap-1">
               <span className="label">Name</span>
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Boros Skies" autoFocus />
@@ -79,7 +79,7 @@ export function DeckEditor({ open, deckId, kind, prefill, onClose }: { open: boo
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-[1fr_250px] gap-4 mt-3">
+          <div className="grid grid-cols-1 md:grid-cols-[1fr_250px] gap-4 mt-3">
             <div className="flex flex-col gap-1">
               <div className="flex justify-between items-baseline">
                 <span className="flex items-baseline gap-3">
@@ -142,7 +142,7 @@ export function ImportHelp({ linkPasted }: { linkPasted?: boolean }) {
         <li>Open any deck on moxfield.com and click the bookmark.</li>
         <li>Deckboard opens with the list filled in — every card with its exact printing, so tokens with the same name stay separate.</li>
       </ol>
-      <p className="text-mute mt-2">Or, in Moxfield: Export → copy the list with set codes ("Name (SET) 123") and paste it here.</p>
+      <p className="text-mute mt-2"><b className="text-ink">On a phone:</b> in Moxfield tap More → Download / Export → <b className="text-ink">Copy for Moxfield</b>, then paste here. That copy includes set codes, so tokens come out right.</p>
     </div>
   );
 }

@@ -71,16 +71,16 @@ export function AnalysisView({ decks }: { decks: Deck[] }) {
   const series = list.filter((d) => !hiddenSeries.has(d.id)).map((d) => ({ name: d.name, color: deckColor(allIdx.get(d.id)!), s: scores.get(d.id)! }));
 
   return (
-    <div className="flex-1 overflow-auto p-4">
+    <div className="flex-1 overflow-auto p-3 sm:p-4">
       <div className="flex items-center gap-2 mb-3">
         <div className="flex rounded border border-line overflow-hidden h-7">
           {(['player', 'horde'] as const).map((k) => (
-            <button key={k} onClick={() => { setKind(k); setSortKey('name'); }} className={'px-3 text-[12.5px] ' + (kind === k ? 'bg-accent text-accent-ink font-semibold' : 'bg-bg text-mute hover:text-ink')}>
+            <button key={k} onClick={() => { setKind(k); setSortKey('name'); }} className={'px-3 text-[12.5px] whitespace-nowrap ' + (kind === k ? 'bg-accent text-accent-ink font-semibold' : 'bg-bg text-mute hover:text-ink')}>
               {k === 'player' ? 'Player decks' : 'Horde decks'}
             </button>
           ))}
         </div>
-        <span className="text-mute text-[12px]">Click a column to sort. Bars show each value against the highest in the column.</span>
+        <span className="text-mute text-[12px] hidden sm:inline">Click a column to sort. Bars show each value against the highest in the column.</span>
       </div>
 
       <div className="rounded-md border border-line bg-surface overflow-x-auto">
@@ -131,7 +131,7 @@ export function AnalysisView({ decks }: { decks: Deck[] }) {
       </div>
 
       {kind === 'player' && list.length > 0 && (
-        <div className="grid grid-cols-[1fr_260px] gap-4 mt-4">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_260px] gap-4 mt-4">
           <div className="rounded-md border border-line bg-surface p-3">
             <div className="label mb-1">All player decks on the four axes</div>
             <OverlayRadar series={series} height={420} />
@@ -244,7 +244,7 @@ export function CardsView({ pred }: { pred: Pred }) {
     .sort((a, b) => (sort === 'decks' ? (usage.get(b.key) ?? 0) - (usage.get(a.key) ?? 0) : sort === 'mv' ? a.cmc - b.cmc : 0) || a.name.localeCompare(b.name));
 
   return (
-    <div className="flex-1 overflow-auto p-4">
+    <div className="flex-1 overflow-auto p-3 sm:p-4">
       <div className="flex items-center gap-2 mb-3 flex-wrap">
         <div className="flex rounded border border-line overflow-hidden h-7">
           {(
@@ -255,7 +255,7 @@ export function CardsView({ pred }: { pred: Pred }) {
               ['edited', 'Tags edited'],
             ] as const
           ).map(([k, l]) => (
-            <button key={k} onClick={() => setOnly(k)} className={'px-3 text-[12.5px] ' + (only === k ? 'bg-accent text-accent-ink font-semibold' : 'bg-bg text-mute hover:text-ink')}>
+            <button key={k} onClick={() => setOnly(k)} className={'px-2.5 sm:px-3 text-[12.5px] whitespace-nowrap ' + (only === k ? 'bg-accent text-accent-ink font-semibold' : 'bg-bg text-mute hover:text-ink')}>
               {l}
             </button>
           ))}
@@ -275,9 +275,9 @@ export function CardsView({ pred }: { pred: Pred }) {
             <tr className="border-b border-line text-mute">
               <th className="text-left px-3 py-2 font-medium">Name</th>
               <th className="text-left px-2 py-2 font-medium">Cost</th>
-              <th className="text-left px-2 py-2 font-medium">Type</th>
+              <th className="text-left px-2 py-2 font-medium hidden md:table-cell">Type</th>
               <th className="text-right px-2 py-2 font-medium">P/T</th>
-              <th className="text-left px-2 py-2 font-medium">Tags</th>
+              <th className="text-left px-2 py-2 font-medium hidden lg:table-cell">Tags</th>
               <th className="text-right px-3 py-2 font-medium">Decks</th>
             </tr>
           </thead>
@@ -303,12 +303,12 @@ function CardLibRow({ c, n, onClick }: { c: Card; n: number; onClick: () => void
         <span className={unknown ? 'text-atk italic' : ''}>{c.name}</span>
         {c.isCustom && !c.isToken && <span className="ml-1 text-[9.5px] text-accent">✦ custom</span>}
         {c.isToken && <span className="ml-1 text-[9.5px] text-mute">token</span>}
-        {unknown && <span className="ml-2 text-[11px] text-atk">click to enter stats</span>}
+        {unknown && <span className="ml-2 text-[11px] text-atk hidden sm:inline">click to enter stats</span>}
       </td>
       <td className="px-2 py-1"><ManaCost cost={c.manaCost} size={12} /></td>
-      <td className="px-2 py-1 text-mute truncate max-w-[260px]">{unknown ? '' : c.typeLine}</td>
+      <td className="px-2 py-1 text-mute truncate max-w-[260px] hidden md:table-cell">{unknown ? '' : c.typeLine}</td>
       <td className="px-2 py-1 text-right font-mono">{c.power != null ? `${c.power}/${c.toughness}` : ''}</td>
-      <td className="px-2 py-1 text-mute text-[11px] truncate max-w-[300px]">{tags.join(', ')}</td>
+      <td className="px-2 py-1 text-mute text-[11px] truncate max-w-[300px] hidden lg:table-cell">{tags.join(', ')}</td>
       <td className="px-3 py-1 text-right font-mono">{n}</td>
     </tr>
   );
@@ -357,19 +357,19 @@ export function CompareView({ decks }: { decks: Deck[] }) {
   ];
 
   return (
-    <div className="flex-1 overflow-auto p-4">
+    <div className="flex-1 overflow-auto p-3 sm:p-4">
       <div className="flex items-center gap-2 mb-4">
-        <select className="select min-w-[200px]" value={a} onChange={(e) => setA(e.target.value)}>
+        <select className="select min-w-0 flex-1 sm:flex-none sm:min-w-[200px]" value={a} onChange={(e) => setA(e.target.value)}>
           {decks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
         <span className="text-mute">vs</span>
-        <select className="select min-w-[200px]" value={b} onChange={(e) => setB(e.target.value)}>
+        <select className="select min-w-0 flex-1 sm:flex-none sm:min-w-[200px]" value={b} onChange={(e) => setB(e.target.value)}>
           {decks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
       </div>
       {da && dbk && diff && (
         <>
-          <div className="grid grid-cols-[1fr_1fr] gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="rounded-md border border-line bg-surface p-3">
               <table className="w-full text-[12.5px] tabular">
                 <thead>
@@ -404,7 +404,7 @@ export function CompareView({ decks }: { decks: Deck[] }) {
               </div>
             ) : <div />}
           </div>
-          <div className="grid grid-cols-3 gap-4 mt-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
             {[
               [`Only in ${da.name}`, diff.onlyA.map(([k, n]) => <Item key={k} k={k} label={`${n}`} />)],
               ['In both', diff.both.map(([k, n, m]) => <Item key={k} k={k} label={n === m ? `${n}` : `${n}·${m}`} />)],

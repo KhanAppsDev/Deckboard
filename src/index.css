@@ -70,3 +70,23 @@ body {
 
 [cmdk-item][data-selected='true'] { background: var(--raised); color: var(--ink); }
 [cmdk-group-heading] { @apply px-2 pt-2 pb-1 text-[10.5px] uppercase tracking-[0.08em] text-mute; }
+
+/* ---------- phones ---------- */
+@media (max-width: 639px) {
+  /* dialogs become full-screen sheets */
+  .sheet {
+    left: 0 !important; top: 0 !important; transform: none !important;
+    width: 100vw !important; height: 100dvh; max-height: 100dvh !important;
+    border-radius: 0 !important; border: 0 !important; padding: 16px !important;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom)) !important;
+  }
+  /* iOS zooms into inputs under 16px */
+  .input, .select, .textarea, textarea, input { font-size: 16px !important; }
+  .input, .select { height: 2.25rem; }
+  .btn { height: 2.25rem; }
+  body { font-size: 14px; }
+}
+@media (pointer: coarse) {
+  /* bigger tap targets for card rows */
+  .card-row { height: 30px !important; }
+}

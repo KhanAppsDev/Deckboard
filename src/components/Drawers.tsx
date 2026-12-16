@@ -71,13 +71,13 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
               )}
             </section>
           ) : (
-            <section className="mt-5 grid grid-cols-[180px_1fr] gap-5 items-center rounded-md border border-line bg-bg p-4">
+            <section className="mt-5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-5 items-center justify-items-center sm:justify-items-stretch rounded-md border border-line bg-bg p-4">
               <MiniRadar s={sc} size={180} />
               <AxisBars s={sc} big />
             </section>
           )}
 
-          <section className="mt-5 grid grid-cols-4 gap-2">
+          <section className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-2">
             {[
               ['Creatures', st.creatures],
               ['Attackers', st.attackers],
@@ -112,7 +112,7 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
           </section>
 
           {deck.kind === 'player' && (
-            <section className="mt-6 grid grid-cols-2 gap-4">
+            <section className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
               {AXES.map((a) => (
                 <div key={a}>
                   <div className="text-[12px] font-semibold mb-1" style={{ color: AXIS_COLOR[a] }}>Top {AXIS_LABEL[a].toLowerCase()} cards</div>
@@ -192,7 +192,7 @@ export function CardDrawer({ cardKey, onClose }: { cardKey: string | null; onClo
             <button className="btn btn-ghost" onClick={onClose} aria-label="Close">✕</button>
           </div>
 
-          <div className="grid grid-cols-[220px_1fr] gap-5 mt-4">
+          <div className="grid grid-cols-1 sm:grid-cols-[220px_1fr] gap-5 mt-4">
             <div>
               {card.imageSmall && (!card.isCustom || card.imageSmall) ? (
                 <img src={card.imageNormal ?? card.imageSmall} width={220} className="rounded-[4.75%/3.5%]" alt={card.name} />
