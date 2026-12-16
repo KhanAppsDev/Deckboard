@@ -6,6 +6,7 @@ import { useStore } from '../lib/store';
 import { cardKeyFor, detectKeywords, splitTypeLine } from '../lib/cardutil';
 import { bestDeck, cardImages, cardWords, matchPictures, readingOf, colorChange, swapCost, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
 import { ManaCost } from './bits';
+import { snapshot } from '../lib/changes';
 
 type Stage = { kind: 'pick' } | { kind: 'working'; msg: string; frac: number } | { kind: 'review' } | { kind: 'error'; msg: string };
 type Look = 'picture' | 'frame';
@@ -185,6 +186,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
       } else {
         card = { ...orig, ...pics, isCustom: true, edited: true };
       }
+      card.original = orig.original ?? (orig.edited ? undefined : snapshot(orig));
       card.key = cardKeyFor(card);
       upsertCard(card, orig.key, target);
       n++;

@@ -5,6 +5,7 @@ import type { Card } from '../lib/types';
 import { useStore } from '../lib/store';
 import { artFor, cardKeyFor, detectKeywords, parseManaCost, splitTypeLine } from '../lib/cardutil';
 import { CardFace } from './bits';
+import { snapshot } from '../lib/changes';
 
 type ImageMode = 'art' | 'crop' | 'full';
 
@@ -91,6 +92,7 @@ export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open:
     set: fromScryfall ? initial?.set : undefined,
     cn: fromScryfall ? initial?.cn : undefined,
     scryfallUri: fromScryfall ? initial?.scryfallUri : undefined,
+    original: fromScryfall ? initial?.original ?? (!initial?.edited && initial?.typeLine ? snapshot(initial as Card) : undefined) : undefined,
   };
   card.key = cardKeyFor(card);
 

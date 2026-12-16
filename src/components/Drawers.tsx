@@ -7,6 +7,7 @@ import { useUI } from '../lib/ui';
 import { TAGS, autoTags, cardAxisScore, cardTags, deckRole } from '../lib/analysis';
 import { CurveChart, HordeMeter, MiniRadar } from './charts';
 import { CoverSection } from './HowToPlay';
+import { CardChanges, DeckChanges } from './Changes';
 import { AxisExplain, RoleScores } from './RoleScores';
 import { CardFace, ManaCost, OracleText, hoverProps } from './bits';
 import { buildRows, RoleBadge } from './Board';
@@ -61,6 +62,7 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
           </div>
 
           {deck.kind === 'horde' && <CoverSection deck={deck} />}
+          <DeckChanges deck={deck} />
           {deck.kind === 'horde' ? (
             <section className="mt-5 rounded-md border border-line bg-bg p-4">
               <div className="label mb-2">Horde difficulty</div>
@@ -258,6 +260,7 @@ export function CardDrawer({ cardKey, onClose }: { cardKey: string | null; onClo
                   </div>
                 ))}
               </div>
+              <CardChanges card={card} />
               <div className="mt-4">
                 <div className="label mb-1.5">{readOnly ? 'Tags' : 'Tags · click to fix'}</div>
                 {AXES.map((a) => (

@@ -53,6 +53,8 @@ interface Store {
   deleteDeck: (id: string) => void;
   duplicateDeck: (id: string) => void;
   moveDeck: (id: string, dir: -1 | 1) => void;
+  /** change a few fields of a stored card without renaming anything */
+  patchCard: (key: string, p: Partial<Card>) => void;
   /** onlyDeck: rename the card in that deck only (others keep the original) */
   upsertCard: (c: Card, renameFrom?: string, onlyDeck?: string) => void;
   deleteCard: (key: string) => void;
@@ -362,6 +364,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [mutate],
   );
 
+  const patchCard = useCallback((key: string, p: Partial<Card>) => mutate((d) => (d.cards[key] ? { ...d, cards: { ...d.cards, [key]: { ...d.cards[key], ...p } } } : d)), [mutate]);
+
   const deleteCard = useCallback(
     (key: string) =>
       mutate((d) => {
@@ -497,7 +501,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value: Store = {
     db, ready, stats, scores, fileName: fh?.name ?? null, saveState, cloud, viewer, readOnly, preview, setPreview,
-    createDeck, updateDeckList, patchDeck, deleteDeck, duplicateDeck, moveDeck, upsertCard, deleteCard, setOverride, revertCard,
+    createDeck, updateDeckList, patchDeck, deleteDeck, duplicateDeck, moveDeck, upsertCard, patchCard, deleteCard, setOverride, revertCard,
     updateSettings, refreshCards, replaceDB, linkFile, openFile, regrantFile, unlinkFile,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

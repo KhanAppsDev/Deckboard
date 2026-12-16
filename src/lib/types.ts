@@ -43,6 +43,8 @@ export interface Card {
   set?: string;
   cn?: string; // collector number
   rarity?: string;
+  /** the card as printed, saved when you first edit it (for "what you changed") */
+  original?: Partial<Card>;
   /** true when the user edited a Scryfall card (it is now custom; can revert) */
   edited?: boolean;
   /** for unresolved placeholders: suggested type line when the user fills it in */
