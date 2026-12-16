@@ -18,7 +18,8 @@ const kw = (c: Card, k: string) => c.keywords.includes(k) || new RegExp(`(^|\\n|
 /** "can't be blocked" about the creature itself — not a token it makes ("…create a Fish with 'This creature can't be blocked.'") or other creatures. */
 export function selfUnblockable(c: Card): boolean {
   const o = (c.oracle || '').replace(/"[^"]*"|“[^”]*”/g, '');
-  return o.split(/[.\n]/).some((sent) => /can't be blocked(?! except)/i.test(sent) && !/create|target|creatures you control|each other|other creatures/i.test(sent));
+  // "can't be blocked by Humans", "… except by …" and lords ("Fish you control …") don't count
+  return o.split(/[.\n]/).some((sent) => /can't be blocked(?! except| by)/i.test(sent) && !/create|target|you control|each other|other creatures/i.test(sent));
 }
 export const hasEvasion = (c: Card) => EVASION.some((k) => kw(c, k)) || selfUnblockable(c);
 
