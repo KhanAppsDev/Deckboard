@@ -122,6 +122,10 @@ export function cardTags(c: Card, ov?: TagOverride): string[] {
   return [...set];
 }
 
+export const POWER_W = 0.35;
+export const TOUGH_W = 0.25;
+export const BODY_W = 0.3;
+
 export function cardAxisScore(c: Card, tags: string[], weights: Record<string, number>): Record<Axis, number> {
   const s: Record<Axis, number> = { atk: 0, sup: 0, ctl: 0, def: 0 };
   for (const id of tags) {
@@ -132,9 +136,9 @@ export function cardAxisScore(c: Card, tags: string[], weights: Record<string, n
   // stat-scaled bonuses
   if (isCreature(c)) {
     const p = num(c.power), tg = num(c.toughness);
-    if (Number.isFinite(p)) s.atk += Math.max(0, p) * 0.35;
-    if (Number.isFinite(tg)) s.def += Math.max(0, tg) * 0.25;
-    s.def += 0.3; // every body can block
+    if (Number.isFinite(p)) s.atk += Math.max(0, p) * POWER_W;
+    if (Number.isFinite(tg)) s.def += Math.max(0, tg) * TOUGH_W;
+    s.def += BODY_W; // every body can block
   }
   return s;
 }
@@ -162,6 +166,10 @@ export interface DeckStats {
   colors: Record<string, number>; // pips
   tagCounts: Record<string, number>;
   raw: Record<Axis, number>; // per 10 nonland cards
+  /** where each axis's raw points came from (tag id, or __power / __toughness / __bodies), per 10 nonland cards */
+  contrib: Record<Axis, Record<string, number>>;
+  /** how many cards (copies) earned each tag */
+  contribCards: Record<string, number>;
   evasive: number;
   evasionShare: number;
   /** power on creatures that punish blocks, averaged over all creatures (weighted by blockFactor) */
@@ -178,7 +186,7 @@ export function deckStats(deck: Deck, db: DB, opts: { includeSide?: boolean } = 
     artifacts: 0, enchantments: 0, planeswalkers: 0, tokens: 0, unknown: 0, avgMv: 0, avgPower: 0, avgToughness: 0,
     curve: CURVE_BUCKETS.map((mv) => ({ mv, creature: 0, noncreature: 0 })),
     colors: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 },
-    tagCounts: {}, raw: { atk: 0, sup: 0, ctl: 0, def: 0 }, evasive: 0, evasionShare: 0, evasivePower: 0, evasionBreakdown: {},
+    tagCounts: {}, raw: { atk: 0, sup: 0, ctl: 0, def: 0 }, contrib: { atk: {}, sup: {}, ctl: {}, def: {} }, contribCards: {}, evasive: 0, evasionShare: 0, evasivePower: 0, evasionBreakdown: {},
   };
   let mvSum = 0, pSum = 0, pN = 0, tSum = 0, tN = 0, evPw = 0;
   const weights = db.settings.tagWeights;
@@ -231,6 +239,19 @@ export function deckStats(deck: Deck, db: DB, opts: { includeSide?: boolean } = 
     for (const t of tags) st.tagCounts[t] = (st.tagCounts[t] ?? 0) + q;
     const s = cardAxisScore(c, tags, weights);
     for (const a of AXES) st.raw[a] += s[a] * q;
+    const add = (a: Axis, k: string, v: number) => (st.contrib[a][k] = (st.contrib[a][k] ?? 0) + v);
+    for (const id of tags) {
+      const t = TAG_BY_ID[id];
+      if (!t) continue;
+      add(t.axis, id, (weights[id] ?? t.weight) * q);
+      st.contribCards[id] = (st.contribCards[id] ?? 0) + q;
+    }
+    if (creature) {
+      const p = num(c.power), t = num(c.toughness);
+      if (Number.isFinite(p)) add('atk', '__power', Math.max(0, p) * POWER_W * q);
+      if (Number.isFinite(t)) add('def', '__toughness', Math.max(0, t) * TOUGH_W * q);
+      add('def', '__bodies', BODY_W * q);
+    }
   }
   st.avgMv = st.nonland ? mvSum / st.nonland : 0;
   st.avgPower = pN ? pSum / pN : 0;
@@ -238,7 +259,10 @@ export function deckStats(deck: Deck, db: DB, opts: { includeSide?: boolean } = 
   st.evasionShare = st.creatures ? st.evasive / st.creatures : 0;
   st.evasivePower = st.creatures ? evPw / st.creatures : 0;
   const per = st.nonland ? 10 / st.nonland : 0;
-  for (const a of AXES) st.raw[a] *= per;
+  for (const a of AXES) {
+    st.raw[a] *= per;
+    for (const k of Object.keys(st.contrib[a])) st.contrib[a][k] *= per;
+  }
   if (deck.kind === 'horde') st.horde = hordeDifficulty(st, db.settings);
   return st;
 }
@@ -263,27 +287,36 @@ export function hordeDifficulty(st: DeckStats, s: Settings) {
   return { avgPower: st.avgPower, avgToughness: st.avgToughness, evasivePower: st.evasivePower, evasionShare: st.evasionShare, score, tier };
 }
 
-/** Absolute scale: raw value per 10 nonland cards mapped so ~12 points ≈ 100. */
-const ABS_MAX = 12;
+/**
+ * Raw points per 10 non-land cards that a typical deck earns on each axis
+ * (the average of the labeled decks the model was tuned on). Dividing by these
+ * puts the four axes on equal footing before they're turned into shares.
+ */
+export const AXIS_BASELINE: Record<Axis, number> = { atk: 1, sup: 1, ctl: 1, def: 1 };
 
-export function scaledScores(stats: Map<string, DeckStats>, decks: Deck[], settings: Settings): Map<string, Record<Axis, number>> {
-  const out = new Map<string, Record<Axis, number>>();
-  const players = decks.filter((d) => d.kind === 'player');
-  const maxes: Record<Axis, number> = { atk: 0, sup: 0, ctl: 0, def: 0 };
-  for (const d of players) {
-    const s = stats.get(d.id);
-    if (!s) continue;
-    for (const a of AXES) maxes[a] = Math.max(maxes[a], s.raw[a]);
+/** Split 100 points across the axes in proportion to v (largest-remainder rounding, so they add to exactly 100). */
+function toHundred(v: Record<Axis, number>): Record<Axis, number> {
+  const total = AXES.reduce((s, a) => s + Math.max(0, v[a]), 0);
+  if (!total) return { atk: 25, sup: 25, ctl: 25, def: 25 };
+  const exact = AXES.map((a) => [a, (Math.max(0, v[a]) / total) * 100] as const);
+  const out = Object.fromEntries(exact.map(([a, x]) => [a, Math.floor(x)])) as Record<Axis, number>;
+  let left = 100 - AXES.reduce((s, a) => s + out[a], 0);
+  for (const [a] of [...exact].sort((x, y) => (y[1] % 1) - (x[1] % 1))) {
+    if (left <= 0) break;
+    out[a]++;
+    left--;
   }
+  return out;
+}
+
+/** Each deck's profile: how its 100 points split across DPS / Support / Control / Tank. */
+export function scaledScores(stats: Map<string, DeckStats>, decks: Deck[], _settings: Settings): Map<string, Record<Axis, number>> {
+  const out = new Map<string, Record<Axis, number>>();
   for (const d of decks) {
     const s = stats.get(d.id);
     if (!s) continue;
-    const r = {} as Record<Axis, number>;
-    for (const a of AXES) {
-      const denom = settings.scoreScale === 'relative' ? maxes[a] || 1 : ABS_MAX;
-      r[a] = Math.max(0, Math.min(100, Math.round((s.raw[a] / denom) * 100)));
-    }
-    out.set(d.id, r);
+    const norm = Object.fromEntries(AXES.map((a) => [a, s.raw[a] / AXIS_BASELINE[a]])) as Record<Axis, number>;
+    out.set(d.id, toHundred(norm));
   }
   return out;
 }

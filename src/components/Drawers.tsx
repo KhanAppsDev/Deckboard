@@ -5,7 +5,8 @@ import { AXES, AXIS_LABEL } from '../lib/types';
 import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
 import { TAGS, autoTags, cardAxisScore, cardTags } from '../lib/analysis';
-import { AxisBars, CurveChart, HordeMeter, MiniRadar } from './charts';
+import { CurveChart, HordeMeter, MiniRadar } from './charts';
+import { AxisExplain, RoleScores } from './RoleScores';
 import { CardFace, ManaCost, OracleText, hoverProps } from './bits';
 import { buildRows, RoleBadge } from './Board';
 import { mainRole } from '../lib/sort';
@@ -75,8 +76,8 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
             </section>
           ) : (
             <section className="mt-5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-5 items-center justify-items-center sm:justify-items-stretch rounded-md border border-line bg-bg p-4">
-              <MiniRadar s={sc} size={180} />
-              <AxisBars s={sc} big />
+              <MiniRadar s={sc} size={180} fit />
+              <RoleScores s={sc} st={st} big />
             </section>
           )}
 
@@ -115,22 +116,25 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
           </section>
 
           {deck.kind === 'player' && (
-            <section className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {AXES.map((a) => (
-                <div key={a}>
-                  <div className="text-[12px] font-semibold mb-1" style={{ color: AXIS_COLOR[a] }}>Top {AXIS_LABEL[a].toLowerCase()} cards</div>
-                  <ul>
-                    {topBy(a).map((r) => (
-                      <li key={r.entry.key}>
-                        <button onClick={() => openCard(r.card.key, deck.id)} {...hoverProps(r.card)} className="w-full flex justify-between gap-2 text-left text-[12.5px] py-0.5 hover:text-accent">
-                          <span className="truncate">{r.card.name}</span>
-                          <span className="font-mono text-mute text-[11px]">{r.axis[a].toFixed(1)}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+            <section className="mt-6">
+              <div className="label mb-2">How the 100 points were earned</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {AXES.map((a) => (
+                  <div key={a} className="rounded-md border border-line bg-bg p-3">
+                    <AxisExplain st={st} a={a} share={sc[a]} limit={8} />
+                    <ul className="mt-2 border-t border-line pt-1.5">
+                      {topBy(a).map((r) => (
+                        <li key={r.entry.key}>
+                          <button onClick={() => openCard(r.card.key, deck.id)} {...hoverProps(r.card)} className="w-full flex justify-between gap-2 text-left text-[12px] py-0.5 hover:text-accent">
+                            <span className="truncate">{r.card.name}</span>
+                            <span className="font-mono text-mute text-[11px]">{r.axis[a].toFixed(1)}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
             </section>
           )}
 

@@ -9,11 +9,14 @@ import '@fontsource/fraunces/latin-600.css';
 import './index.css';
 import App from './App';
 import { StoreProvider } from './lib/store';
+import { TooltipProvider } from './components/RoleScores';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <StoreProvider>
-      <App />
+      <TooltipProvider>
+        <App />
+      </TooltipProvider>
     </StoreProvider>
   </React.StrictMode>,
 );

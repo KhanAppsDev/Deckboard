@@ -7,7 +7,8 @@ import { cardAxisScore, cardTags, deckRole, type DeckStats } from '../lib/analys
 import { groupRows, type Row } from '../lib/sort';
 import { colorVar, makePlaceholder, tokenStats } from '../lib/cardutil';
 import { CardTile, ManaCost, hoverProps } from './bits';
-import { AxisBars, HordeMeter, MiniCurve, MiniRadar, CurveChart } from './charts';
+import { HordeMeter, MiniCurve, MiniRadar, CurveChart } from './charts';
+import { RoleScores } from './RoleScores';
 
 export type Pred = ((c: Card, tags: string[]) => boolean) | null;
 
@@ -215,9 +216,9 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
           <HordeMeter st={st} />
         ) : (
           <div className="flex items-center gap-2">
-            <MiniRadar s={sc} size={84} />
+            <MiniRadar s={sc} size={76} fit />
             <div className="flex-1 min-w-0">
-              <AxisBars s={sc} />
+              <RoleScores s={sc} st={st} />
             </div>
           </div>
         )}

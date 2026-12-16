@@ -9,7 +9,10 @@ const AXIS_COLOR: Record<Axis, string> = { atk: 'var(--atk)', sup: 'var(--sup)',
 const SHORT: Record<Axis, string> = { atk: 'ATK', sup: 'SUP', ctl: 'CTL', def: 'DEF' };
 
 /** Tiny radar drawn by hand (crisp at small sizes, no layout cost). */
-export function MiniRadar({ s, size = 92, color = 'var(--accent)' }: { s: Record<Axis, number>; size?: number; color?: string }) {
+export function MiniRadar({ s: s0, size = 92, color = 'var(--accent)', fit }: { s: Record<Axis, number>; size?: number; color?: string; fit?: boolean }) {
+  // fit: stretch so the largest value reaches the edge (for shares that add to 100)
+  const top = Math.max(1, ...Object.values(s0));
+  const s = fit ? (Object.fromEntries(Object.entries(s0).map(([k, v]) => [k, (v / top) * 100])) as Record<Axis, number>) : s0;
   const c = size / 2;
   const r = c - 21;
   // order: top=atk, right=sup, bottom=def, left=ctl
@@ -99,7 +102,7 @@ export function OverlayRadar({ series, height = 380 }: { series: { name: string;
       <RadarChart data={data} outerRadius="72%">
         <PolarGrid stroke="var(--line)" />
         <PolarAngleAxis dataKey="axis" tick={{ fill: 'var(--ink)', fontSize: 12 }} />
-        <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
+        <PolarRadiusAxis domain={[0, 'dataMax']} tick={false} axisLine={false} />
         {series.map((x) => (
           <Radar key={x.name} name={x.name} dataKey={x.name} stroke={x.color} fill={x.color} fillOpacity={0.12} strokeWidth={1.75} isAnimationActive={false} />
         ))}

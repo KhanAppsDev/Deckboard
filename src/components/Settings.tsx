@@ -74,17 +74,6 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
 
           <section className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <h3 className="label mb-2">Score scale</h3>
-              <div className="flex rounded border border-line overflow-hidden h-7 w-fit">
-                {(['relative', 'absolute'] as const).map((k) => (
-                  <button key={k} onClick={() => updateSettings({ scoreScale: k })} className={'px-3 text-[12.5px] capitalize ' + (db.settings.scoreScale === k ? 'bg-accent text-accent-ink font-semibold' : 'bg-bg text-mute hover:text-ink')}>
-                    {k}
-                  </button>
-                ))}
-              </div>
-              <p className="text-[11.5px] text-mute mt-1.5">Relative: your best deck on each axis is 100. Absolute: a fixed scale, so scores don't move when other decks change.</p>
-            </div>
-            <div>
               <h3 className="label mb-2">Horde difficulty weights</h3>
               <div className="flex gap-3">
                 <label className="flex flex-col gap-1 text-[11.5px] text-mute">
@@ -128,7 +117,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
               <h3 className="label">Role tag weights</h3>
               <button className="text-[11.5px] text-mute hover:text-accent" onClick={() => updateSettings({ tagWeights: defaultSettings().tagWeights })}>Reset weights</button>
             </div>
-            <p className="text-[11.5px] text-mute mb-2">Each tag a card has adds its weight to that axis. Creatures also add 0.35 × power to DPS, and 0.25 × toughness + 0.3 per body to Tank. Totals are averaged per 10 non-land cards.</p>
+            <p className="text-[11.5px] text-mute mb-2">Each tag a card has adds its weight to that axis. Creatures also add 0.35 × power to DPS, and 0.25 × toughness + 0.3 per body to Tank. Totals are averaged per 10 non-land cards, divided by a typical deck's total for that axis, then split so each deck's four scores add up to 100.</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {AXES.map((a) => (
                 <div key={a} className="rounded-md border border-line bg-bg p-2.5">
