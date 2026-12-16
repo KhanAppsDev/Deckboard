@@ -223,7 +223,7 @@ function TypeTable({ decks }: { decks: Deck[] }) {
 
 /* ---------------- Cards library ---------------- */
 
-export function CardsView({ pred }: { pred: Pred }) {
+export function CardsView({ pred, decks }: { pred: Pred; decks?: Deck[] }) {
   const { db, readOnly } = useStore();
   const { openCard, editCustom } = useUI();
   const [only, setOnly] = useState<'all' | 'custom' | 'unknown' | 'edited'>('all');
@@ -235,7 +235,9 @@ export function CardsView({ pred }: { pred: Pred }) {
     return m;
   }, [db.decks]);
 
+  const inScope = decks && decks.length !== db.decks.length ? new Set(decks.flatMap((d) => d.entries.map((e) => e.key))) : null;
   const cards = Object.values(db.cards)
+    .filter((c) => !inScope || inScope.has(c.key))
     .filter((c) => {
       if (only === 'custom' && !c.isCustom) return false;
       if (only === 'unknown' && c.typeLine !== 'Unknown') return false;

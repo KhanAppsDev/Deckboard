@@ -14,6 +14,7 @@ import { AnalysisView, CardsView, CompareView } from './components/Views';
 import { SettingsDialog } from './components/Settings';
 import { CommandMenu } from './components/CommandMenu';
 import { SyncButton, ViewerBadge } from './components/Sync';
+import { ShareDialog } from './components/ShareDialog';
 import { readImportHash, type ImportPayload } from './lib/importLink';
 
 const VIEWS: { id: ViewMode; label: string; icon: string }[] = [
@@ -30,7 +31,14 @@ export default function App() {
   const [view, setView] = usePref<ViewMode>('view', 'list');
   const [group, setGroup] = usePref<GroupBy>('group', 'type');
   const [order, setOrder] = usePref<OrderBy>('order', 'mv');
-  const [scope, setScope] = usePref<'all' | DeckKind>('scope', 'all');
+  const [scopePref, setScope] = usePref<'all' | DeckKind>('scope', 'all');
+  // a share link can ask to show only player or horde decks (?only=player|horde)
+  const [onlyParam] = useState<DeckKind | null>(() => {
+    const v = new URLSearchParams(location.search).get('only');
+    return v === 'player' || v === 'horde' ? (v as DeckKind) : null;
+  });
+  const scope: 'all' | DeckKind = store.readOnly && onlyParam ? onlyParam : scopePref;
+  const [shareOpen, setShareOpen] = useState(false);
   const [hideNon, setHideNon] = usePref<boolean>('hideNon', false);
   const [filter, setFilter] = useState('');
   const [showHelp, setShowHelp] = useState(false);
@@ -134,6 +142,10 @@ export default function App() {
                   {saveLabel}
                 </button>
                 <SyncButton />
+                <button className="btn" onClick={() => setShareOpen(true)} aria-label="Share">
+                  <span aria-hidden>⤴</span>
+                  <span className="hidden sm:inline">Share</span>
+                </button>
               </>
             )}
             <button className="btn" onClick={() => setCmdOpen(true)} aria-label="Search">
@@ -160,7 +172,7 @@ export default function App() {
 
           {(tab === 'board' || tab === 'analysis') && (
             <div className="flex items-center gap-2 px-3 h-11 border-t border-line text-[12.5px] overflow-x-auto whitespace-nowrap">
-              <Seg value={scope} onChange={setScope} options={[['all', 'All decks'], ['player', 'Players'], ['horde', 'Horde']]} />
+              {!(store.readOnly && onlyParam) && <Seg value={scope} onChange={setScope} options={[['all', 'All decks'], ['player', 'Players'], ['horde', 'Horde']]} />}
               {tab === 'board' && (
                 <>
                   <span className="w-px h-5 bg-line mx-1" />
@@ -201,11 +213,11 @@ export default function App() {
         ) : tab === 'board' ? (
           <Board decks={shown} view={view} group={group} order={order} pred={pred} hideNonMatch={hideNon} />
         ) : tab === 'analysis' ? (
-          <AnalysisView decks={db.decks.filter((d) => !d.hidden)} />
+          <AnalysisView decks={db.decks.filter((d) => !d.hidden && (!onlyParam || !store.readOnly || d.kind === onlyParam))} />
         ) : tab === 'cards' ? (
-          <CardsView pred={pred} />
+          <CardsView pred={pred} decks={db.decks.filter((d) => !onlyParam || !store.readOnly || d.kind === onlyParam)} />
         ) : (
-          <CompareView decks={db.decks} />
+          <CompareView decks={db.decks.filter((d) => !onlyParam || !store.readOnly || d.kind === onlyParam)} />
         )}
       </div>
 
@@ -214,6 +226,7 @@ export default function App() {
       <DeckEditor open={editor.open} deckId={editor.id} kind={editor.kind} prefill={editor.prefill} onClose={() => setEditor((e) => ({ ...e, open: false, prefill: null }))} />
       <CustomCardEditor open={custom.open} initial={custom.card} renameFrom={custom.renameFrom} onClose={() => setCustom((c) => ({ ...c, open: false }))} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} />
       <CommandMenu open={cmdOpen} onClose={() => setCmdOpen(false)} />
       <HoverLayer />
       <Toaster theme="dark" position={window.innerWidth < 640 ? "bottom-center" : "bottom-right"} toastOptions={{ style: { background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)', fontFamily: 'inherit' } }} />
