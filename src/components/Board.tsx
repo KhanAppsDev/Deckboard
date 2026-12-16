@@ -5,7 +5,7 @@ import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
 import { cardAxisScore, cardTags, type DeckStats } from '../lib/analysis';
 import { groupRows, type Row } from '../lib/sort';
-import { colorVar, makePlaceholder } from '../lib/cardutil';
+import { colorVar, makePlaceholder, tokenStats } from '../lib/cardutil';
 import { CardTile, ManaCost, hoverProps } from './bits';
 import { AxisBars, HordeMeter, MiniCurve, MiniRadar, CurveChart } from './charts';
 
@@ -15,7 +15,7 @@ export function buildRows(deck: Deck, db: DB, includeSide = false): Row[] {
   const out: Row[] = [];
   for (const e of deck.entries) {
     if (e.section === 'side' && !includeSide) continue;
-    const card = db.cards[e.key] ?? makePlaceholder(e.name);
+    const card = db.cards[e.key] ?? makePlaceholder(e.name, e.key);
     const tags = card.typeLine === 'Unknown' ? [] : cardTags(card, db.overrides[card.key]);
     out.push({ entry: e, card, tags, axis: cardAxisScore(card, tags, db.settings.tagWeights) });
   }
@@ -75,7 +75,7 @@ const DeckColumn = memo(function DeckColumn({ deck, view, group, order, pred, hi
   const groups = useMemo(() => groupRows(visible, group, order), [visible, group, order]);
   const matchCount = matches ? rows.filter((r) => matches.has(r.entry.key)).reduce((s, r) => s + r.entry.qty, 0) : null;
 
-  const click = (r: Row) => (r.card.typeLine === 'Unknown' ? editCustom({ name: r.entry.name }) : openCard(r.card.key, deck.id));
+  const click = (r: Row) => (r.card.typeLine === 'Unknown' ? editCustom(r.card, r.entry.key) : openCard(r.card.key, deck.id));
 
   return (
     <section className="shrink-0 rounded-md border border-line bg-surface flex flex-col" style={{ width: colWidth(view) }}>
@@ -140,10 +140,11 @@ function CardRow({ r, dim, onClick }: { r: Row; dim: boolean; onClick: () => voi
         <span className="w-4 text-right font-mono text-[11px] text-mute shrink-0">{r.entry.qty > 1 ? r.entry.qty : ''}</span>
         <span className={'flex-1 truncate text-[12.5px] ' + (unknown ? 'text-atk italic' : '')}>
           {r.card.name}
-          {r.card.isCustom && !r.card.isToken && <span className="ml-1 text-[9.5px] text-accent align-[1px]">✦</span>}
-          {r.card.isToken && r.card.power != null && <span className="ml-1 font-mono text-[10.5px] text-mute">{r.card.power}/{r.card.toughness}</span>}
+          {r.card.isCustom && !r.card.isToken && !r.card.edited && <span className="ml-1 text-[9.5px] text-accent align-[1px]">✦</span>}
+          {r.card.isToken && !unknown && <span className="ml-1 font-mono text-[10.5px] text-mute">{tokenStats(r.card)}</span>}
+          {r.card.edited && <span className="ml-1 text-[9.5px] text-accent align-[1px]" title="Edited by you">✎</span>}
         </span>
-        {unknown ? <span className="text-[10px] text-atk shrink-0">add stats</span> : <ManaCost cost={r.card.manaCost.split(' // ')[0]} size={12} />}
+        {unknown ? <span className="text-[10px] text-atk shrink-0">{r.card.isToken ? 'set stats' : 'add stats'}</span> : <ManaCost cost={r.card.manaCost.split(' // ')[0]} size={12} />}
       </button>
     </li>
   );
@@ -195,6 +196,11 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
       </div>
 
       <div className="mt-2">
+        {st.unknown > 0 && (
+          <p className="mb-1.5 text-[11px] leading-snug" style={{ color: 'var(--atk)' }}>
+            {st.unknown} card{st.unknown > 1 ? 's' : ''} still need stats, so {isHorde ? 'the difficulty' : 'these scores'} leave{isHorde ? 's' : ''} them out. Click the red names below.
+          </p>
+        )}
         {isHorde ? (
           <HordeMeter st={st} />
         ) : (

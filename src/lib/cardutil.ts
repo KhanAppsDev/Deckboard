@@ -92,9 +92,10 @@ export const num = (s?: string) => {
   return Number.isFinite(n) ? n : s.includes('*') ? 0 : NaN;
 };
 
-export function makePlaceholder(name: string): Card {
+export function makePlaceholder(name: string, key = normName(name), hint?: string): Card {
   return {
-    key: normName(name),
+    key,
+    hint,
     name,
     manaCost: '',
     cmc: 0,
@@ -108,4 +109,22 @@ export function makePlaceholder(name: string): Card {
     colorIdentity: [],
     isCustom: false,
   };
+}
+
+/**
+ * Tokens with the same name can differ (a 1/1 haste Dinosaur vs a 3/3 Dinosaur),
+ * so their identity includes power/toughness and keywords, not just the name.
+ */
+export function tokenKey(c: Pick<Card, 'name' | 'power' | 'toughness' | 'keywords'>): string {
+  const base = normName(c.name).replace(/\s+token$/, '');
+  const kw = [...new Set(c.keywords.map((k) => k.toLowerCase()))].sort().join(',');
+  return `token:${base}|${c.power ?? '?'}/${c.toughness ?? '?'}${kw ? '|' + kw : ''}`;
+}
+
+export const cardKeyFor = (c: Pick<Card, 'name' | 'power' | 'toughness' | 'keywords' | 'isToken'>) => (c.isToken ? tokenKey(c) : normName(c.name));
+
+/** Short label for a token's stats, e.g. "1/1 haste" */
+export function tokenStats(c: Card): string {
+  const pt = c.power != null ? `${c.power}/${c.toughness}` : '';
+  return [pt, c.keywords.join(', ')].filter(Boolean).join(' ');
 }

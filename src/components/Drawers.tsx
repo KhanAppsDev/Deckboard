@@ -153,7 +153,7 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
 }
 
 export function CardDrawer({ cardKey, onClose }: { cardKey: string | null; onClose: () => void }) {
-  const { db, setOverride, refreshCards } = useStore();
+  const { db, setOverride, refreshCards, revertCard } = useStore();
   const { editCustom, openDeck } = useUI();
   const card = cardKey ? db.cards[cardKey] : undefined;
   const ov = (card && db.overrides[card.key]) ?? { add: [], remove: [] };
@@ -185,7 +185,8 @@ export function CardDrawer({ cardKey, onClose }: { cardKey: string | null; onClo
               </Drawer.Title>
               <Drawer.Description className="text-mute text-[12px] mt-0.5">
                 {card.typeLine}
-                {card.isCustom ? (card.isToken ? ' · token' : ' · custom card') : card.set ? ` · ${card.set.toUpperCase()}` : ''}
+                {card.edited ? ' · edited by you' : card.isCustom ? (card.isToken ? ' · token' : ' · custom card') : card.isToken ? ' · token' : ''}
+                {card.set ? ` · ${card.set.toUpperCase()}${card.cn ? ' #' + card.cn : ''}` : ''}
               </Drawer.Description>
             </div>
             <button className="btn btn-ghost" onClick={onClose} aria-label="Close">✕</button>
@@ -194,23 +195,22 @@ export function CardDrawer({ cardKey, onClose }: { cardKey: string | null; onClo
           <div className="grid grid-cols-[220px_1fr] gap-5 mt-4">
             <div>
               {card.imageSmall && (!card.isCustom || card.imageSmall) ? (
-                <img src={card.isCustom ? card.imageSmall : card.imageNormal ?? card.imageSmall} width={220} className="rounded-[4.75%/3.5%]" alt={card.name} />
+                <img src={card.imageNormal ?? card.imageSmall} width={220} className="rounded-[4.75%/3.5%]" alt={card.name} />
               ) : (
                 <CardFace card={card} width={220} />
               )}
               <div className="flex flex-col gap-1.5 mt-3">
-                {card.isCustom ? (
-                  <button className="btn justify-center" onClick={() => editCustom(card, card.key)}>Edit custom card</button>
-                ) : (
-                  <>
-                    <button className="btn justify-center" onClick={() => editCustom({ ...card, isCustom: true, imageSmall: undefined, imageNormal: undefined }, card.key)} title="Make an editable copy that replaces this card everywhere">
-                      Override with custom version
-                    </button>
-                    <button className="btn justify-center" onClick={() => refreshCards([card.key])}>Refresh from Scryfall</button>
-                    {card.scryfallUri && (
-                      <a className="btn justify-center" href={card.scryfallUri} target="_blank" rel="noreferrer">Open on Scryfall ↗</a>
-                    )}
-                  </>
+                <button className="btn btn-primary justify-center" onClick={() => editCustom(card, card.key)}>
+                  Edit card
+                </button>
+                {card.edited && (
+                  <button className="btn justify-center" onClick={() => revertCard(card.key)} title="Throw away your changes">
+                    Revert to Scryfall version
+                  </button>
+                )}
+                {!card.isCustom && <button className="btn justify-center" onClick={() => refreshCards([card.key])}>Refresh from Scryfall</button>}
+                {card.scryfallUri && (
+                  <a className="btn justify-center" href={card.scryfallUri} target="_blank" rel="noreferrer">Open on Scryfall ↗</a>
                 )}
               </div>
             </div>

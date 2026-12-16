@@ -283,7 +283,7 @@ export function CardsView({ pred }: { pred: Pred }) {
           </thead>
           <tbody>
             {cards.map((c) => (
-              <CardLibRow key={c.key} c={c} n={usage.get(c.key) ?? 0} onClick={() => (c.typeLine === 'Unknown' ? editCustom({ name: c.name }) : openCard(c.key))} />
+              <CardLibRow key={c.key} c={c} n={usage.get(c.key) ?? 0} onClick={() => (c.typeLine === 'Unknown' ? editCustom(c, c.key) : openCard(c.key))} />
             ))}
           </tbody>
         </table>

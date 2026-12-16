@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { toast } from 'sonner';
 import type { DeckKind } from '../lib/types';
 import { useStore } from '../lib/store';
 import { parseDecklist, serializeDecklist } from '../lib/parse';
+import { appUrl, bookmarkletCode, isDeckSiteUrl, type ImportPayload } from '../lib/importLink';
 
-export function DeckEditor({ open, deckId, kind, onClose }: { open: boolean; deckId: string | null; kind: DeckKind; onClose: () => void }) {
+export function DeckEditor({ open, deckId, kind, prefill, onClose }: { open: boolean; deckId: string | null; kind: DeckKind; prefill?: ImportPayload | null; onClose: () => void }) {
   const { db, createDeck, updateDeckList, patchDeck } = useStore();
   const deck = deckId ? db.decks.find((d) => d.id === deckId) : null;
   const [name, setName] = useState('');
@@ -13,21 +14,27 @@ export function DeckEditor({ open, deckId, kind, onClose }: { open: boolean; dec
   const [list, setList] = useState('');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showImport, setShowImport] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setName(deck?.name ?? '');
-    setK(deck?.kind ?? kind);
-    setList(deck ? serializeDecklist(deck.entries, db.cards) : '');
-    setNotes(deck?.notes ?? '');
+    setName(deck?.name ?? prefill?.name ?? '');
+    setK(deck?.kind ?? prefill?.kind ?? kind);
+    setList(deck ? serializeDecklist(deck.entries, db.cards) : prefill?.list ?? '');
+    setNotes(deck?.notes ?? (prefill?.source ? `Imported from ${prefill.source}` : ''));
+    setShowImport(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, deckId]);
+  }, [open, deckId, prefill]);
 
   const parsed = parseDecklist(list);
   const count = parsed.entries.filter((e) => e.section !== 'side').reduce((s, e) => s + e.qty, 0);
   const target = k === 'player' ? 50 : 100;
 
   async function save() {
+    if (isDeckSiteUrl(list)) {
+      toast.error('Deck sites block reading a link directly — use the Send to Deckboard bookmark shown above.');
+      return;
+    }
     if (!parsed.entries.length) {
       toast.error('The list is empty');
       return;
@@ -75,12 +82,16 @@ export function DeckEditor({ open, deckId, kind, onClose }: { open: boolean; dec
           <div className="grid grid-cols-[1fr_250px] gap-4 mt-3">
             <div className="flex flex-col gap-1">
               <div className="flex justify-between items-baseline">
-                <span className="label">Decklist</span>
+                <span className="flex items-baseline gap-3">
+                  <span className="label">Decklist</span>
+                  <button className="text-[11.5px] text-accent hover:underline" onClick={() => setShowImport((x) => !x)}>Import from Moxfield…</button>
+                </span>
                 <span className={'font-mono text-[12px] ' + (count === target ? 'text-sup' : 'text-mute')} style={{ color: count === target ? 'var(--sup)' : undefined }}>
                   {count} / {target}
                 </span>
               </div>
-              <textarea className="textarea h-[46vh]" spellCheck={false} value={list} onChange={(e) => setList(e.target.value)} placeholder={'1 Lightning Bolt\n1 Goblin Guide\n...'} />
+              {(showImport || isDeckSiteUrl(list)) && <ImportHelp linkPasted={isDeckSiteUrl(list)} />}
+              <textarea className={'textarea ' + (showImport || isDeckSiteUrl(list) ? 'h-[26vh]' : 'h-[46vh]')} spellCheck={false} value={list} onChange={(e) => setList(e.target.value)} placeholder={'1 Lightning Bolt\n1 Goblin Guide\n...\n\nor paste a Moxfield link'} />
             </div>
             <div className="text-[12px] text-mute flex flex-col gap-3">
               <div>
@@ -108,5 +119,30 @@ export function DeckEditor({ open, deckId, kind, onClose }: { open: boolean; dec
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+export function ImportHelp({ linkPasted }: { linkPasted?: boolean }) {
+  const ref = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    // set via DOM: React refuses javascript: URLs in JSX
+    ref.current?.setAttribute('href', bookmarkletCode(appUrl()));
+  }, []);
+  return (
+    <div className="rounded-md border border-line bg-bg p-3 text-[12px] mb-1">
+      {linkPasted && <p className="mb-2" style={{ color: 'var(--def)' }}>Moxfield doesn't let other websites read a deck from its link, so a pasted link can't be loaded here. This one-time bookmark gets around that by running on the Moxfield page itself:</p>}
+      <ol className="list-decimal pl-4 space-y-1.5 text-ink">
+        <li>
+          Drag this button to your bookmarks bar:{' '}
+          <a ref={ref} onClick={(e) => e.preventDefault()} className="btn btn-primary h-6 align-middle cursor-grab" draggable title="Drag me to the bookmarks bar">
+            Send to Deckboard
+          </a>
+          <span className="text-mute"> (Ctrl+Shift+B shows the bar)</span>
+        </li>
+        <li>Open any deck on moxfield.com and click the bookmark.</li>
+        <li>Deckboard opens with the list filled in — every card with its exact printing, so tokens with the same name stay separate.</li>
+      </ol>
+      <p className="text-mute mt-2">Or, in Moxfield: Export → copy the list with set codes ("Name (SET) 123") and paste it here.</p>
+    </div>
   );
 }

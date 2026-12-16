@@ -1,33 +1,36 @@
 import type { Card, Entry, Section } from './types';
-import { detectKeywords, normName } from './cardutil';
+import { detectKeywords, normName, tokenKey } from './cardutil';
 
 export interface ParsedList {
   entries: Entry[];
   tokens: Card[]; // token cards defined inline, e.g. "20 Zombie Token 2/2 menace"
 }
 
-const HEADER_RE = /^(\/\/\s*)?(deck|main|mainboard|maindeck|commander|companion|sideboard|side|maybeboard|maybe|tokens?)\s*:?\s*(\(\d+\))?$/i;
+const HEADER_RE = /^(\/\/\s*)?(deck|main|mainboard|maindeck|commanders?|companions?|sideboard|side|maybeboard|maybe|tokens?)\s*:?\s*(\(\d+\))?$/i;
+// "Name (SET) 123", "Name (SET) 123a *F*", "Name [SET] 123"
+const PRINTING_RE = /\s+[([]([A-Z0-9]{2,6})[)\]](?:\s+([\w★-]+))?(?:\s+\*[A-Z]+\*)?\s*$/i;
 
 /**
  * Accepts lines like:
  *   1 Lightning Bolt
  *   1x Lightning Bolt
- *   4 Lightning Bolt (M11) 149
- *   Lightning Bolt           (qty 1)
- *   20 Zombie Token 2/2 menace   (inline token definition)
+ *   4 Lightning Bolt (M11) 149       (exact printing; tokens need this to be told apart)
+ *   20 Zombie Token 2/2 menace       (inline token definition)
  *   SB: 2 Duress
+ * Lines are NOT merged here: two "Dinosaur" lines may be different tokens.
+ * The store merges real duplicates after lookup.
  */
 export function parseDecklist(text: string): ParsedList {
   const entries: Entry[] = [];
   const tokens: Card[] = [];
   let section: Section = 'main';
-  for (let raw of text.split(/\r?\n/)) {
+  for (const raw of text.split(/\r?\n/)) {
     let line = raw.trim();
     if (!line || line.startsWith('#')) continue;
     const h = line.match(HEADER_RE);
     if (h) {
       const w = h[2].toLowerCase();
-      section = w.startsWith('command') || w === 'companion' ? 'commander' : w.startsWith('side') || w.startsWith('maybe') ? 'side' : 'main';
+      section = w.startsWith('command') || w.startsWith('companion') ? 'commander' : w.startsWith('side') || w.startsWith('maybe') ? 'side' : 'main';
       continue;
     }
     if (line.startsWith('//')) continue;
@@ -42,23 +45,28 @@ export function parseDecklist(text: string): ParsedList {
       qty = parseInt(m[1], 10);
       line = m[2];
     }
-    // strip set code / collector number / foil markers: "Name (SET) 123 *F*"
-    line = line.replace(/\s+\([A-Z0-9]{2,6}\)(\s+[\w-]+)?(\s+\*[A-Z]+\*)?\s*$/i, '').replace(/\s+\*[A-Z]+\*\s*$/i, '').trim();
+    let set: string | undefined, cn: string | undefined;
+    const pm = line.match(PRINTING_RE);
+    if (pm) {
+      set = pm[1].toLowerCase();
+      cn = pm[2];
+      line = line.slice(0, pm.index).trim();
+    }
+    line = line.replace(/\s+\*[A-Z]+\*\s*$/i, '').trim();
 
     // inline token: "Zombie Token 2/2 menace, haste" or "Zombie token (2/2)"
-    const tk = line.match(/^(.*?\btoken\b)\s*\(?\s*(\d+|\*)\s*\/\s*(\d+|\*)\s*\)?\s*(.*)$/i);
+    const tk = line.match(/^(.*?)\s*\btoken\b\s*\(?\s*(\d+|\*|X)\s*\/\s*(\d+|\*|X)\s*\)?\s*(.*)$/i);
     if (tk) {
-      const name = titleCase(tk[1].trim());
-      const kwText = tk[4].trim();
-      const subtype = name.replace(/\s*token$/i, '').trim();
+      const name = titleCase(tk[1].trim()) || 'Token';
+      const kwText = tk[4].trim().replace(/^[-–—,:]\s*/, '');
       const card: Card = {
-        key: normName(name),
+        key: '',
         name,
         manaCost: '',
         cmc: 0,
-        typeLine: `Token Creature — ${subtype}`,
+        typeLine: `Token Creature — ${name}`,
         types: ['Creature'],
-        subtypes: subtype.split(/\s+/),
+        subtypes: name.split(/\s+/),
         supertypes: ['Token'],
         power: tk[2],
         toughness: tk[3],
@@ -70,14 +78,23 @@ export function parseDecklist(text: string): ParsedList {
         isToken: true,
         updatedAt: Date.now(),
       };
-      tokens.push(card);
+      card.key = tokenKey(card);
+      if (!tokens.some((t) => t.key === card.key)) tokens.push(card);
       entries.push({ name, key: card.key, qty, section: lineSection });
       continue;
     }
     if (!line) continue;
-    entries.push({ name: line, key: normName(line), qty, section: lineSection });
+    entries.push({ name: line, key: normName(line), qty, section: lineSection, set, cn });
   }
-  // merge duplicates
+  return { entries, tokens };
+}
+
+function titleCase(s: string) {
+  return s.replace(/\w\S*/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+}
+
+/** Merge lines that point to the same card in the same section. */
+export function mergeEntries(entries: Entry[]): Entry[] {
   const merged = new Map<string, Entry>();
   for (const e of entries) {
     const k = e.key + '|' + e.section;
@@ -85,21 +102,18 @@ export function parseDecklist(text: string): ParsedList {
     if (prev) prev.qty += e.qty;
     else merged.set(k, { ...e });
   }
-  return { entries: [...merged.values()], tokens };
-}
-
-function titleCase(s: string) {
-  return s.replace(/\w\S*/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+  return [...merged.values()];
 }
 
 export function serializeDecklist(entries: Entry[], cards: Record<string, Card>): string {
   const bySec: Record<Section, string[]> = { commander: [], main: [], side: [] };
   for (const e of entries) {
     const c = cards[e.key];
-    let line = `${e.qty} ${c?.name ?? e.name}`;
-    if (c?.isToken && c.power != null) {
-      line = `${e.qty} ${c.name} ${c.power}/${c.toughness}${c.oracle ? ' ' + c.oracle.toLowerCase() : ''}`;
-    }
+    let line: string;
+    if (c?.isToken && !c.isCustom && c.set && c.cn) line = `${e.qty} ${c.name} (${c.set.toUpperCase()}) ${c.cn}`;
+    else if (c?.isToken && c.power != null) line = `${e.qty} ${c.name.replace(/\s+token$/i, '')} Token ${c.power}/${c.toughness}${c.keywords.length ? ' ' + c.keywords.join(', ') : ''}`;
+    else if (c && c.typeLine === 'Unknown' && e.set) line = `${e.qty} ${c.name} (${e.set.toUpperCase()}) ${e.cn ?? ''}`.trim();
+    else line = `${e.qty} ${c?.name ?? e.name}`;
     bySec[e.section].push(line);
   }
   const out: string[] = [];

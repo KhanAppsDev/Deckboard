@@ -98,7 +98,7 @@ export function HoverLayer() {
   const h = w * (88 / 63);
   const left = s.x + 24 + w > window.innerWidth ? s.x - w - 24 : s.x + 24;
   const top = Math.max(8, Math.min(window.innerHeight - h - 8, s.y - h / 3));
-  const img = s.card.isCustom ? s.card.imageSmall : s.card.imageNormal ?? s.card.imageSmall;
+  const img = s.card.imageSmall ? s.card.imageNormal ?? s.card.imageSmall : undefined;
   return (
     <div className="fixed z-[100] pointer-events-none" style={{ left, top }}>
       {img ? <img src={img} width={w} height={h} className="rounded-[4.75%/3.5%] shadow-2xl bg-raised" alt={s.card.name} /> : <CardFace card={s.card} width={w} />}

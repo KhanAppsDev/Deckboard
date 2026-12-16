@@ -13,6 +13,7 @@ import { CardDrawer, DeckDrawer } from './components/Drawers';
 import { AnalysisView, CardsView, CompareView } from './components/Views';
 import { SettingsDialog } from './components/Settings';
 import { CommandMenu } from './components/CommandMenu';
+import { readImportHash, type ImportPayload } from './lib/importLink';
 
 const VIEWS: { id: ViewMode; label: string; icon: string }[] = [
   { id: 'list', label: 'List', icon: '☰' },
@@ -38,7 +39,22 @@ export default function App() {
 
   const [deckOpen, setDeckOpen] = useState<string | null>(null);
   const [cardOpen, setCardOpen] = useState<string | null>(null);
-  const [editor, setEditor] = useState<{ open: boolean; id: string | null; kind: DeckKind }>({ open: false, id: null, kind: 'player' });
+  const [editor, setEditor] = useState<{ open: boolean; id: string | null; kind: DeckKind; prefill?: ImportPayload | null }>({ open: false, id: null, kind: 'player' });
+
+  // "Send to Deckboard" bookmark lands here with #import=…
+  useEffect(() => {
+    const take = () => {
+      const p = readImportHash(location.hash);
+      if (!p) return;
+      history.replaceState(null, '', location.pathname + location.search);
+      setTab('board');
+      setEditor({ open: true, id: null, kind: p.kind ?? 'player', prefill: p });
+    };
+    take();
+    window.addEventListener('hashchange', take);
+    return () => window.removeEventListener('hashchange', take);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [custom, setCustom] = useState<{ open: boolean; card: Partial<Card> | null; renameFrom?: string }>({ open: false, card: null });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -46,7 +62,7 @@ export default function App() {
   const ui: UI = {
     openDeck: (id) => { setCardOpen(null); setDeckOpen(id); },
     openCard: (key) => { setDeckOpen(null); setCardOpen(key); },
-    editDeckList: (id, kind = 'player') => { setDeckOpen(null); setEditor({ open: true, id, kind }); },
+    editDeckList: (id, kind = 'player') => { setDeckOpen(null); setEditor({ open: true, id, kind, prefill: null }); },
     editCustom: (card, renameFrom) => { setCardOpen(null); setCustom({ open: true, card, renameFrom }); },
     setFilter,
     setTab,
@@ -111,7 +127,7 @@ export default function App() {
               Search <span className="kbd">Ctrl K</span>
             </button>
             <button className="btn" onClick={() => setCustom({ open: true, card: null })}>+ Custom card</button>
-            <button className="btn btn-primary" onClick={() => setEditor({ open: true, id: null, kind: 'player' })}>+ Deck</button>
+            <button className="btn btn-primary" onClick={() => setEditor({ open: true, id: null, kind: 'player', prefill: null })}>+ Deck</button>
             <button className="btn btn-ghost" onClick={() => setSettingsOpen(true)} aria-label="Settings">⚙</button>
           </div>
 
@@ -160,7 +176,7 @@ export default function App() {
 
       <DeckDrawer deckId={deckOpen} onClose={() => setDeckOpen(null)} />
       <CardDrawer cardKey={cardOpen} onClose={() => setCardOpen(null)} />
-      <DeckEditor open={editor.open} deckId={editor.id} kind={editor.kind} onClose={() => setEditor((e) => ({ ...e, open: false }))} />
+      <DeckEditor open={editor.open} deckId={editor.id} kind={editor.kind} prefill={editor.prefill} onClose={() => setEditor((e) => ({ ...e, open: false, prefill: null }))} />
       <CustomCardEditor open={custom.open} initial={custom.card} renameFrom={custom.renameFrom} onClose={() => setCustom((c) => ({ ...c, open: false }))} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <CommandMenu open={cmdOpen} onClose={() => setCmdOpen(false)} />

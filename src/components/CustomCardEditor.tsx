@@ -3,7 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { toast } from 'sonner';
 import type { Card } from '../lib/types';
 import { useStore } from '../lib/store';
-import { detectKeywords, normName, parseManaCost, splitTypeLine } from '../lib/cardutil';
+import { cardKeyFor, detectKeywords, parseManaCost, splitTypeLine } from '../lib/cardutil';
 import { CardFace } from './bits';
 
 async function fileToDataUrl(file: File, maxW = 488): Promise<string> {
@@ -25,16 +25,19 @@ async function fileToDataUrl(file: File, maxW = 488): Promise<string> {
 
 export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open: boolean; initial: Partial<Card> | null; renameFrom?: string; onClose: () => void }) {
   const { db, upsertCard } = useStore();
-  const [f, setF] = useState({ name: '', manaCost: '', typeLine: '', power: '', toughness: '', loyalty: '', oracle: '', keywords: '', colors: [] as string[], colorsManual: false, image: '', imageMode: 'art' as 'art' | 'full', isToken: false });
+  const [f, setF] = useState({ mv: '', origSmall: '', name: '', manaCost: '', typeLine: '', power: '', toughness: '', loyalty: '', oracle: '', keywords: '', colors: [] as string[], colorsManual: false, image: '', imageMode: 'art' as 'art' | 'full', isToken: false });
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const c = initial ?? {};
+    const img = c.imageNormal ?? c.imageSmall ?? '';
     setF({
+      mv: c.cmc != null && c.typeLine && c.typeLine !== 'Unknown' && parseManaCost(c.manaCost ?? '').cmc !== c.cmc ? String(c.cmc) : '',
+      origSmall: c.imageSmall && c.imageNormal ? c.imageSmall : '',
       name: c.name ?? '',
       manaCost: c.manaCost ?? '',
-      typeLine: c.typeLine && c.typeLine !== 'Unknown' ? c.typeLine : '',
+      typeLine: c.typeLine && c.typeLine !== 'Unknown' ? c.typeLine : c.hint ?? '',
       power: c.power ?? '',
       toughness: c.toughness ?? '',
       loyalty: c.loyalty ?? '',
@@ -42,8 +45,8 @@ export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open:
       keywords: (c.keywords ?? []).join(', '),
       colors: c.colors ?? [],
       colorsManual: false,
-      image: (c.isCustom ? c.imageSmall ?? c.imageNormal : undefined) ?? '',
-      imageMode: c.isCustom && c.imageSmall ? 'full' : 'art',
+      image: img,
+      imageMode: c.imageSmall ? 'full' : 'art',
       isToken: !!c.isToken,
     });
   }, [open, initial]);
@@ -55,11 +58,13 @@ export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open:
   const kws = [...new Set([...autoKw, ...f.keywords.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)])];
   const tl = splitTypeLine(f.typeLine);
 
+  const fromScryfall = !!initial && (initial.edited || (!initial.isCustom && !!initial.typeLine && initial.typeLine !== 'Unknown'));
+  const mvOverride = f.mv.trim() !== '' && Number.isFinite(parseFloat(f.mv)) ? parseFloat(f.mv) : null;
   const card: Card = {
-    key: normName(f.name || 'untitled'),
+    key: '',
     name: f.name || 'Untitled',
     manaCost: f.manaCost.trim(),
-    cmc: mana.cmc,
+    cmc: mvOverride ?? mana.cmc,
     typeLine: f.typeLine || 'Creature',
     types: tl.types.length ? tl.types : ['Creature'],
     subtypes: tl.subtypes,
@@ -71,20 +76,25 @@ export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open:
     keywords: kws,
     colors,
     colorIdentity: colors,
-    imageSmall: f.image && f.imageMode === 'full' ? f.image : undefined,
+    imageSmall: f.image && f.imageMode === 'full' ? (f.origSmall && f.image === (initial?.imageNormal ?? '') ? f.origSmall : f.image) : undefined,
     imageNormal: f.image || undefined,
     isCustom: true,
     isToken: f.isToken,
+    edited: fromScryfall || undefined,
+    set: fromScryfall ? initial?.set : undefined,
+    cn: fromScryfall ? initial?.cn : undefined,
+    scryfallUri: fromScryfall ? initial?.scryfallUri : undefined,
   };
+  card.key = cardKeyFor(card);
 
-  const exists = !renameFrom && db.cards[card.key] && db.cards[card.key].isCustom && db.cards[card.key].typeLine !== 'Unknown';
+  const exists = card.key !== renameFrom && db.cards[card.key] && db.cards[card.key].isCustom && db.cards[card.key].typeLine !== 'Unknown';
   const isCreature = card.types.includes('Creature');
 
   function save() {
     if (!f.name.trim()) return toast.error('Give the card a name');
     if (!f.typeLine.trim()) return toast.error('Enter a type line, e.g. "Creature — Goblin"');
     upsertCard(card, renameFrom);
-    toast.success(`Saved custom card ${card.name}`);
+    toast.success(fromScryfall ? `Saved your version of ${card.name}` : `Saved custom card ${card.name}`);
     onClose();
   }
 
@@ -93,15 +103,18 @@ export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open:
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-black/60 z-40" />
         <Dialog.Content className="fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(880px,95vw)] max-h-[92vh] overflow-auto rounded-lg border border-line bg-surface p-5 shadow-2xl">
-          <Dialog.Title className="font-display text-xl font-semibold">{renameFrom || initial?.isCustom ? 'Edit custom card' : 'New custom card'}</Dialog.Title>
-          <Dialog.Description className="text-mute text-[12px] mt-0.5">Custom cards go through the same analysis as Scryfall cards. Any deck entry with this exact name uses it.</Dialog.Description>
+          <Dialog.Title className="font-display text-xl font-semibold">{fromScryfall ? `Edit ${initial?.name}` : initial?.typeLine === 'Unknown' ? `Enter stats for ${initial?.name}` : initial?.isCustom ? 'Edit custom card' : 'New custom card'}</Dialog.Title>
+          <Dialog.Description className="text-mute text-[12px] mt-0.5">{fromScryfall ? 'Your changes replace this card in every deck. You can revert to the Scryfall version from the card panel.' : 'Custom cards go through the same analysis as Scryfall cards. Any deck entry with this exact name uses it.'}</Dialog.Description>
           <div className="grid grid-cols-[1fr_260px] gap-5 mt-4">
             <div className="grid grid-cols-6 gap-3 content-start">
-              <Field label="Name" className="col-span-4">
+              <Field label="Name" className="col-span-3">
                 <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} autoFocus />
               </Field>
               <Field label="Mana cost" className="col-span-2" hint="{2}{R}{R}">
                 <input className="input font-mono" value={f.manaCost} onChange={(e) => set('manaCost', e.target.value)} placeholder="{2}{R}" />
+              </Field>
+              <Field label="Mana value" className="col-span-1">
+                <input className="input font-mono" value={f.mv} onChange={(e) => set('mv', e.target.value)} placeholder={String(mana.cmc)} title="Leave blank to use the mana cost" />
               </Field>
               <Field label="Type line" className="col-span-6" hint="Legendary Creature — Goblin Warrior">
                 <input className="input" value={f.typeLine} onChange={(e) => set('typeLine', e.target.value)} placeholder="Creature — Goblin" />

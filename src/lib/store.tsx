@@ -3,8 +3,8 @@ import { get, set } from 'idb-keyval';
 import { toast } from 'sonner';
 import type { Card, DB, Deck, DeckKind, Entry, Settings, TagOverride } from './types';
 import { defaultTagWeights, deckStats, scaledScores, type DeckStats } from './analysis';
-import { parseDecklist } from './parse';
-import { lookupNames } from './scryfall';
+import { mergeEntries, parseDecklist } from './parse';
+import { lookupCards, lookupNames, type LookupRequest } from './scryfall';
 import { makePlaceholder, normName } from './cardutil';
 
 const DB_KEY = 'deckboard:db';
@@ -19,6 +19,10 @@ export const defaultSettings = (): Settings => ({
 });
 
 const emptyDB = (): DB => ({ version: 1, decks: [], cards: {}, overrides: {}, settings: defaultSettings() });
+
+/** Inline tokens only replace placeholders; a token the user already edited (art, text) is kept. */
+const newTokens = (tokens: Card[], cards: Record<string, Card>) =>
+  Object.fromEntries(tokens.filter((t) => !cards[t.key] || cards[t.key].typeLine === 'Unknown').map((t) => [t.key, t]));
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -41,6 +45,7 @@ interface Store {
   upsertCard: (c: Card, renameFrom?: string) => void;
   deleteCard: (key: string) => void;
   setOverride: (key: string, ov: TagOverride) => void;
+  revertCard: (key: string) => Promise<void>;
   updateSettings: (p: Partial<Settings>) => void;
   refreshCards: (keys?: string[]) => Promise<void>;
   replaceDB: (db: DB) => void;
@@ -142,53 +147,106 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const mutate = useCallback((fn: (d: DB) => DB) => setDb((d) => fn(d)), []);
 
-  /** Look up any entry keys not in the card pool; returns new cards + entry key remaps (fuzzy fixes). */
+  /**
+   * Resolve parsed entries to cards: exact printings (set + number) first, then names.
+   * Same-named token lines without a printing can't be told apart, so each becomes
+   * its own placeholder for the user to fill in.
+   */
   const resolve = useCallback(async (entries: Entry[], pool: Record<string, Card>) => {
-    const missing = entries.filter((e) => !pool[e.key] || pool[e.key].typeLine === 'Unknown').map((e) => e.name);
-    const newCards: Record<string, Card> = {};
-    const remap = new Map<string, Card>();
-    let notFound: string[] = [];
-    if (missing.length) {
-      const id = toast.loading(`Looking up ${missing.length} card${missing.length > 1 ? 's' : ''} on Scryfall…`);
+    const refOf = (e: Entry) => (e.set && e.cn ? `print:${e.set}|${e.cn}`.toLowerCase() : e.key);
+    const printIdx = new Map<string, Card>();
+    for (const c of Object.values(pool)) if (c.set && c.cn && !c.isCustom) printIdx.set(`print:${c.set}|${c.cn}`.toLowerCase(), c);
+
+    const resolved = new Map<string, Card>();
+    const reqs: LookupRequest[] = [];
+    for (const e of entries) {
+      const ref = refOf(e);
+      if (resolved.has(ref) || reqs.some((r) => r.ref === ref)) continue;
+      const known = e.set && e.cn ? printIdx.get(ref) : pool[e.key];
+      if (known && known.typeLine !== 'Unknown') resolved.set(ref, known);
+      else reqs.push({ ref, name: e.name, set: e.set, cn: e.cn });
+    }
+
+    let notFound: LookupRequest[] = [];
+    if (reqs.length) {
+      const id = toast.loading(`Looking up ${reqs.length} card${reqs.length > 1 ? 's' : ''} on Scryfall…`);
       try {
-        const r = await lookupNames(missing, (d, t) => toast.loading(`Looking up cards on Scryfall… ${d}/${t}`, { id }));
-        for (const [reqKey, card] of r.found) {
-          newCards[card.key] = card;
-          remap.set(reqKey, card);
-        }
+        const r = await lookupCards(reqs, (d, t) => toast.loading(`Looking up cards on Scryfall… ${d}/${t}`, { id }));
+        for (const [ref, card] of r.found) resolved.set(ref, card);
         notFound = r.notFound;
         toast.dismiss(id);
       } catch (e: any) {
         toast.error(`Scryfall lookup failed: ${e.message ?? e}`, { id });
-        notFound = missing;
+        notFound = reqs;
       }
     }
-    for (const n of notFound) {
-      const k = normName(n);
-      if (!pool[k]) newCards[k] = makePlaceholder(n);
+
+    const nameOnlyLines = new Map<string, number>();
+    for (const e of entries) if (!(e.set && e.cn)) nameOnlyLines.set(e.key, (nameOnlyLines.get(e.key) ?? 0) + 1);
+
+    const newCards: Record<string, Card> = {};
+    const ambiguous = new Set<string>();
+    const guessedTokens = new Set<string>();
+    const variantN = new Map<string, number>();
+    const out: Entry[] = [];
+    for (const e of entries) {
+      const ref = refOf(e);
+      const c = resolved.get(ref);
+      const nameOnly = !(e.set && e.cn);
+      if (nameOnly && !e.key.startsWith('token:') && (nameOnlyLines.get(e.key) ?? 0) > 1 && (!c || c.isToken)) {
+        const n = (variantN.get(e.key) ?? 0) + 1;
+        variantN.set(e.key, n);
+        const base = (c?.name ?? e.name).replace(/\s+token$/i, '');
+        const vkey = `token:${normName(base)}|unknown ${n}`;
+        const ph = makePlaceholder(base, vkey, c?.typeLine ?? `Token Creature — ${base}`);
+        ph.isToken = true;
+        newCards[vkey] = ph;
+        ambiguous.add(base);
+        out.push({ ...e, key: vkey, name: base });
+        continue;
+      }
+      if (c) {
+        if (nameOnly && c.isToken && !c.isCustom) guessedTokens.add(c.name);
+        const existing = pool[c.key];
+        if (!existing || existing.typeLine === 'Unknown' || !existing.isCustom) newCards[c.key] = c;
+        out.push({ ...e, key: c.key, name: c.name });
+      } else {
+        if (!pool[e.key]) newCards[e.key] = makePlaceholder(e.name, e.key);
+        out.push(e);
+      }
     }
-    const fixed = entries.map((e) => {
-      const c = remap.get(e.key);
-      return c && c.key !== e.key ? { ...e, key: c.key, name: c.name } : c ? { ...e, name: c.name } : e;
-    });
+
+    if (ambiguous.size) {
+      toast.warning(`Several different "${[...ambiguous].join('", "')}" tokens`, {
+        description: 'The list doesn\'t say which version each line is, so they were kept apart. Click each one (shown in red) to set its stats — or import with set codes / the Moxfield button so they\'re filled in automatically.',
+        duration: 14000,
+      });
+    }
+    if (guessedTokens.size) {
+      toast.info(`Token looked up by name only: ${[...guessedTokens].join(', ')}`, {
+        description: 'Scryfall has several versions of some tokens. Check its stats, or use set codes for the exact one.',
+        duration: 10000,
+      });
+    }
     if (notFound.length) {
-      toast.warning(`${notFound.length} card${notFound.length > 1 ? 's' : ''} not found on Scryfall`, {
-        description: notFound.slice(0, 6).join(', ') + (notFound.length > 6 ? '…' : '') + ' — open the card to enter its stats as a custom card.',
+      const names = notFound.map((r) => r.name);
+      toast.warning(`${names.length} card${names.length > 1 ? 's' : ''} not found on Scryfall`, {
+        description: names.slice(0, 6).join(', ') + (names.length > 6 ? '…' : '') + ' — click it to enter its stats as a custom card.',
         duration: 8000,
       });
     }
-    return { entries: fixed, newCards };
+    return { entries: mergeEntries(out), newCards };
   }, []);
 
   const createDeck = useCallback(
     async (name: string, kind: DeckKind, list: string) => {
       const { entries, tokens } = parseDecklist(list);
       const pool = { ...dbRef.current.cards };
-      for (const t of tokens) if (!pool[t.key] || !pool[t.key].isCustom) pool[t.key] = t;
+      for (const t of tokens) if (!pool[t.key] || pool[t.key].typeLine === 'Unknown') pool[t.key] = t;
       const r = await resolve(entries, pool);
       const now = Date.now();
       const deck: Deck = { id: uid(), name: name || 'Untitled deck', kind, entries: r.entries, createdAt: now, updatedAt: now };
-      mutate((d) => ({ ...d, cards: { ...d.cards, ...Object.fromEntries(tokens.map((t) => [t.key, d.cards[t.key]?.isCustom && !d.cards[t.key].isToken ? d.cards[t.key] : t])), ...r.newCards }, decks: [...d.decks, deck] }));
+      mutate((d) => ({ ...d, cards: { ...d.cards, ...newTokens(tokens, d.cards), ...r.newCards }, decks: [...d.decks, deck] }));
       return deck;
     },
     [mutate, resolve],
@@ -198,11 +256,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     async (id: string, list: string) => {
       const { entries, tokens } = parseDecklist(list);
       const pool = { ...dbRef.current.cards };
-      for (const t of tokens) pool[t.key] = t;
+      for (const t of tokens) if (!pool[t.key] || pool[t.key].typeLine === 'Unknown') pool[t.key] = t;
       const r = await resolve(entries, pool);
       mutate((d) => ({
         ...d,
-        cards: { ...d.cards, ...Object.fromEntries(tokens.map((t) => [t.key, t])), ...r.newCards },
+        cards: { ...d.cards, ...newTokens(tokens, d.cards), ...r.newCards },
         decks: d.decks.map((x) => (x.id === id ? { ...x, entries: r.entries, updatedAt: Date.now() } : x)),
       }));
     },
@@ -244,7 +302,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         let decks = d.decks;
         if (renameFrom && renameFrom !== c.key) {
           delete cards[renameFrom];
-          decks = d.decks.map((x) => ({ ...x, entries: x.entries.map((e) => (e.key === renameFrom ? { ...e, key: c.key, name: c.name } : e)) }));
+          decks = d.decks.map((x) => (x.entries.some((e) => e.key === renameFrom) ? { ...x, entries: mergeEntries(x.entries.map((e) => (e.key === renameFrom ? { ...e, key: c.key, name: c.name } : e))) } : x));
         }
         return { ...d, cards, decks };
       }),
@@ -256,9 +314,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       mutate((d) => {
         const cards = { ...d.cards };
         const old = cards[key];
-        if (old) cards[key] = makePlaceholder(old.name);
+        if (old) cards[key] = makePlaceholder(old.name, key);
         return { ...d, cards };
       }),
+    [mutate],
+  );
+
+  const revertCard = useCallback(
+    async (key: string) => {
+      const c = dbRef.current.cards[key];
+      if (!c) return;
+      const id = toast.loading(`Getting the Scryfall version of ${c.name}…`);
+      try {
+        const r = await lookupCards([{ ref: 'x', name: c.name, set: c.set, cn: c.cn }]);
+        const fresh = r.found.get('x');
+        if (!fresh) throw new Error('not found');
+        mutate((d) => {
+          const cards = { ...d.cards };
+          delete cards[key];
+          cards[fresh.key] = fresh;
+          const decks = fresh.key === key ? d.decks : d.decks.map((x) => ({ ...x, entries: mergeEntries(x.entries.map((e) => (e.key === key ? { ...e, key: fresh.key, name: fresh.name } : e))) }));
+          return { ...d, cards, decks };
+        });
+        toast.success(`${fresh.name} is back to the Scryfall version`, { id });
+      } catch (e: any) {
+        toast.error(`Couldn't revert: ${e.message ?? e}`, { id });
+      }
+    },
     [mutate],
   );
 
@@ -360,7 +442,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value: Store = {
     db, ready, stats, scores, fileName: fh?.name ?? null, saveState,
-    createDeck, updateDeckList, patchDeck, deleteDeck, duplicateDeck, moveDeck, upsertCard, deleteCard, setOverride,
+    createDeck, updateDeckList, patchDeck, deleteDeck, duplicateDeck, moveDeck, upsertCard, deleteCard, setOverride, revertCard,
     updateSettings, refreshCards, replaceDB, linkFile, openFile, regrantFile, unlinkFile,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

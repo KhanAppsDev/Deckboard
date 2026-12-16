@@ -29,7 +29,12 @@ export interface Card {
   isCustom: boolean;
   isToken?: boolean;
   set?: string;
+  cn?: string; // collector number
   rarity?: string;
+  /** true when the user edited a Scryfall card (it is now custom; can revert) */
+  edited?: boolean;
+  /** for unresolved placeholders: suggested type line when the user fills it in */
+  hint?: string;
   updatedAt?: number;
 }
 
@@ -40,6 +45,8 @@ export interface Entry {
   key: string;
   qty: number;
   section: Section;
+  set?: string; // printing, when the list gave one: "(TIKO) 8"
+  cn?: string;
 }
 
 export type DeckKind = 'player' | 'horde';
