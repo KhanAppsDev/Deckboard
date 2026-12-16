@@ -5,6 +5,7 @@
  */
 import type { Axis, Card, DB, Deck } from './types';
 import { AXES } from './types';
+import { similar } from './pdfcards';
 import { cardAxisScore, cardTags, autoTags, deckStats, scaledScores, TAG_BY_ID, ROLE_NAME } from './analysis';
 
 export type Original = Pick<Card, 'name' | 'manaCost' | 'cmc' | 'typeLine' | 'types' | 'subtypes' | 'supertypes' | 'power' | 'toughness' | 'loyalty' | 'oracle' | 'keywords' | 'colors' | 'colorIdentity' | 'imageSmall' | 'imageNormal' | 'set' | 'cn'>;
@@ -52,7 +53,8 @@ export function describe(o: Partial<Card>, now: Card, db: DB): Change {
     lines.push(`Type “${orig.typeLine}” → “${now.typeLine}”${added.length ? ` (now ${added.join(' ')}${gone.length ? `, no longer ${gone.join(' ')}` : ''})` : ''}`);
   }
   if (pt(orig) !== pt(now)) (kinds.push('P/T'), lines.push(`Power/toughness ${pt(orig) || '—'} → ${pt(now) || '—'}`));
-  const textChanged = norm(orig.oracle) !== norm(now.oracle);
+  // small differences are usually reading noise from a PDF import, not a rewrite
+  const textChanged = norm(orig.oracle) !== norm(now.oracle) && similar(norm(orig.oracle), norm(now.oracle)) < 0.93;
   if (textChanged) kinds.push('New text');
   const art = (orig.imageSmall ?? '') !== (now.imageSmall ?? '') || (orig.imageNormal ?? '') !== (now.imageNormal ?? '');
   const artOnly = !kinds.length && art;

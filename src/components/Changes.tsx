@@ -125,7 +125,7 @@ export function DeckChanges({ deck }: { deck: Deck }) {
               {ch && c.original && c.original.name !== c.name && <span className="text-mute text-[12px]"> · was {c.original.name}</span>}
               <span className="block text-[12px] text-mute">{ch ? (ch.artOnly ? 'Art swap' : ch.summary) : 'Looking up the original…'}</span>
             </span>
-            {ch && <span className="shrink-0 hidden sm:block"><Kinds ch={ch} /></span>}
+            {ch && !ch.artOnly && <span className="shrink-0 hidden sm:block"><Kinds ch={ch} /></span>}
           </button>
         ))}
       </div>
