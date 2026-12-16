@@ -217,7 +217,7 @@ export async function brainstorm(
       let best: { l: (typeof ls)[0]; shares: Record<Axis, number>; stats: ReturnType<typeof deckStats>; fit: number } | null = null;
       for (const l of ls.slice(0, 4)) {
         const r = rolesOf(deckCards, settings, l.cmd);
-        const fit = 0.75 * r.shares[role] + 0.25 * solo.get(l.cmd)! + (l.tribal ? 6 : 0) + 8 / (1 + (mentions.get(theme) ?? 0)) - (l.close ? 6 : 0) - (similar ? 6 : 0);
+        const fit = 0.75 * r.shares[role] + 0.25 * solo.get(l.cmd)! + (l.tribal ? 12 : 0) + 8 / (1 + (mentions.get(theme) ?? 0)) - (l.close ? 6 : 0) - (similar ? 6 : 0);
         if (!best || fit > best.fit) best = { l, ...r, fit };
       }
       if (!best) continue;
