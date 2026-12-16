@@ -28,7 +28,7 @@ export function BrainstormView() {
   const [err, setErr] = useState('');
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
   const [shown, setShown] = useState(4);
-  const [explore, setExplore] = useState<{ type: string; fits: ClassFit[] } | null>(null);
+  const [explore, setExplore] = useState<Awaited<ReturnType<typeof exploreClass>> | null>(null);
   const abort = useRef<AbortController | null>(null);
   const pool = useMemo(() => poolOf(db), [db]);
   const { scores } = useStore();
@@ -150,7 +150,7 @@ export function BrainstormView() {
               if (cls.trim()) void runClass();
             }}
           >
-            <input className="input flex-1 min-w-[200px]" value={cls} onChange={(e) => setCls(e.target.value)} placeholder="Type a class, e.g. Barbarian, Monk, Pirate" />
+            <input className="input flex-1 min-w-[200px]" value={cls} onChange={(e) => setCls(e.target.value)} placeholder="A class (Barbarian), an invented one (Gardener), types (Plant, Fungus), or any word (storm)" />
             <button className="btn btn-primary h-9 px-5" disabled={busy || !cls.trim()}>
               {busy ? 'Thinking…' : 'Where does it fit?'}
             </button>
@@ -190,6 +190,7 @@ export function BrainstormView() {
         {mode === 'class' && explore && (
           <div className="mt-5">
             <h3 className="font-display text-xl mb-2">Where {plural(explore.type)} fit</h3>
+            {explore.theme.invented && <p className="text-mute text-[12.5px] -mt-1 mb-2">Invented class{explore.theme.types.length ? `: ${explore.theme.types.map(plural).join(', ')}` : ', found by art, flavor text and rules text'}.</p>}
             {!explore.fits.length && <p className="text-mute">No color mix has 5 or more {plural(explore.type)}.</p>}
             <div className="grid gap-2">
               {explore.fits.map((f) => (
@@ -330,9 +331,10 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
           </p>
         )}
         <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
-          {idea.cards.slice(0, 10).map((c) => (
-            <a key={c.key} href={c.scryfallUri} target="_blank" rel="noreferrer" {...hoverProps(c)} className="shrink-0">
+          {[...idea.cards.filter((c) => idea.swaps?.[c.name]), ...idea.cards.filter((c) => !idea.swaps?.[c.name])].slice(0, 14).map((c) => (
+            <a key={c.key} href={c.scryfallUri} target="_blank" rel="noreferrer" {...hoverProps(c)} className="shrink-0 relative">
               <img src={c.imageSmall} width={70} className="rounded-[4.75%/3.5%]" alt={c.name} loading="lazy" />
+              {idea.swaps?.[c.name] && <SwapBadge to={idea.swaps[c.name]} />}
             </a>
           ))}
         </div>
@@ -356,12 +358,13 @@ function HordeCard({ idea, initial, onStart }: { idea: Idea; initial: Tier; onSt
   const [t, setT] = useState<Tier>(initial);
   const built = useMemo(() => (t === initial && idea.built ? idea.built : buildHorde(idea.kit!, t, db.settings)), [t, idea, initial, db.settings]);
   const h = built.horde;
-  const strip = (xs: { card: import('../lib/types').Card; qty: number }[]) => (
+  const strip = (xs: { card: import('../lib/types').Card; qty: number; swap?: string }[]) => (
     <div className="flex gap-1.5 overflow-x-auto pb-1 mt-1">
       {xs.map((x) => (
         <a key={x.card.key} href={x.card.scryfallUri} target="_blank" rel="noreferrer" {...hoverProps(x.card)} className="shrink-0 relative">
           <img src={x.card.imageSmall} width={70} className="rounded-[4.75%/3.5%]" alt={x.card.name} loading="lazy" />
           {x.qty > 1 && <span className="absolute top-0.5 right-0.5 rounded bg-black/80 text-[10.5px] px-1 font-mono">×{x.qty}</span>}
+          {'swap' in x && x.swap && <SwapBadge to={x.swap as string} />}
         </a>
       ))}
     </div>
@@ -406,6 +409,14 @@ function HordeCard({ idea, initial, onStart }: { idea: Idea; initial: Tier; onSt
   );
 }
 
+function SwapBadge({ to }: { to: string }) {
+  return (
+    <span className="absolute bottom-0.5 left-0.5 right-0.5 rounded bg-black/85 text-[10px] px-1 flex items-center justify-center gap-1" title={`Suggested color swap to ${to}`}>
+      swap → <ManaCost cost={`{${to}}`} size={11} />
+    </span>
+  );
+}
+
 function ClassRow({ f, onBrainstorm }: { f: ClassFit; onBrainstorm: (r: Axis) => void }) {
   const best = [...AXES].sort((a, b) => f.shares[b] - f.shares[a]);
   return (
@@ -415,7 +426,7 @@ function ClassRow({ f, onBrainstorm }: { f: ClassFit; onBrainstorm: (r: Axis) =>
           <ManaCost cost={pips(f.colors)} size={16} />
           <b>{colorName(f.colors)}</b>
         </div>
-        <div className="text-mute text-[12px]">{f.members} members{f.taken ? ` · you have this: ${f.taken}` : ''}</div>
+        <div className="text-mute text-[12px]">{f.members} members{f.balance != null && f.colors.length > 1 && f.balance < 0.35 ? ' · lopsided, needs swaps' : ''}{f.taken ? ` · you have this: ${f.taken}` : ''}</div>
       </div>
       <div>
         <SharesBar shares={f.shares} />

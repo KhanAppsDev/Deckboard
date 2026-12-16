@@ -140,12 +140,111 @@ export interface Idea {
   horde?: ReturnType<typeof hordeDifficulty>;
   kit?: HordeKit;
   built?: Built;
+  theme?: Theme;
+  /** card name → color to swap it to, for color balance */
+  swaps?: Record<string, string>;
   fit: number;
   why: string[];
   tweaks: string[];
 }
 
 export type Goal = Axis | 'Easy' | 'Medium' | 'Hard' | 'Brutal';
+
+/* ---------------- themes: a real class, or an invented one spanning several types ---------------- */
+
+export interface Theme {
+  name: string;
+  /** creature types that belong to it */
+  types: string[];
+  /** extra Scryfall terms that are on-theme (oracle words, art tags) */
+  extra?: string;
+  invented?: boolean;
+  blurb?: string;
+}
+
+/** Invented classes: like your Gardener (Plants, Saprolings, Fungi, Dryads), a job that spans several creature types. */
+export const CONCEPTS: Theme[] = [
+  { name: 'Gardener', types: ['Plant', 'Saproling', 'Fungus', 'Dryad', 'Treefolk'], extra: 'art:flower or art:garden', invented: true, blurb: 'grows a garden of Plants, Saprolings and Fungi' },
+  { name: 'Beekeeper', types: ['Insect'], extra: 'art:bee or o:"Insect"', invented: true, blurb: 'tends a hive of Insects' },
+  { name: 'Shepherd', types: ['Sheep', 'Goat', 'Ox', 'Elk', 'Unicorn'], extra: 'art:sheep or art:goat', invented: true, blurb: 'herds grazing beasts' },
+  { name: 'Falconer', types: ['Bird'], extra: 'art:falcon or art:hawk or art:owl', invented: true, blurb: 'sends birds after the horde' },
+  { name: 'Stormcaller', types: ['Elemental', 'Weird'], extra: 'art:lightning or art:storm', invented: true, blurb: 'calls down lightning and storms' },
+  { name: 'Puppeteer', types: ['Construct', 'Golem', 'Scarecrow', 'Thopter'], extra: 'art:puppet or art:marionette', invented: true, blurb: 'pulls the strings of constructs' },
+  { name: 'Necromancer', types: ['Zombie', 'Skeleton', 'Spirit'], extra: 'o:"from your graveyard" or art:necromancy', invented: true, blurb: 'raises the dead to fight' },
+  { name: 'Chef', types: [], extra: 'o:"Food" or art:food or art:cooking', invented: true, blurb: 'feeds the table with Food' },
+  { name: 'Smuggler', types: [], extra: 'o:"Treasure" or art:treasure', invented: true, blurb: 'stashes and hands out Treasure' },
+  { name: 'Astronomer', types: [], extra: 'art:moon or art:stars or art:constellation', invented: true, blurb: 'reads the stars and moon' },
+  { name: 'Beastmaster', types: ['Beast', 'Wolf', 'Bear', 'Cat', 'Dog', 'Boar'], extra: 'art:beast', invented: true, blurb: 'leads a pack of beasts' },
+  { name: 'Shipwright', types: ['Vehicle'], extra: 'o:"crew" or art:ship', invented: true, blurb: 'builds and crews vehicles' },
+];
+
+export const classTheme = (t: string): Theme => ({ name: t, types: [t], extra: `art:"${t.toLowerCase()}"` });
+
+export function themeQuery(th: Theme) {
+  const parts = [...th.types.flatMap((t) => [`t:"${t}"`, `o:"${plural(t)}"`]), ...(th.extra ? [th.extra] : [])];
+  return `(${parts.join(' or ')})`;
+}
+/** A creature that belongs to the theme by its type, or (for type-less themes) by its text. */
+export function isMember(c: Card, th: Theme): boolean {
+  if (!c.types.includes('Creature') && !c.subtypes.includes('Vehicle')) return false;
+  if (th.types.length) return c.subtypes.some((t) => th.types.includes(t));
+  const words = (th.extra ?? '').match(/o:"([^"]+)"/g)?.map((x) => x.slice(3, -1).toLowerCase()) ?? [];
+  return words.some((w) => c.oracle.toLowerCase().includes(w.toLowerCase()));
+}
+
+/* ---------------- color balance ---------------- */
+
+export interface Pick {
+  card: Card;
+  /** suggested color swap so the deck shows all its colors */
+  swap?: string;
+}
+
+/**
+ * Pick n cards, best first, while keeping every chosen color represented.
+ * When a color runs out, the best remaining card is suggested as a color swap into it.
+ * Colors with almost nothing (fewer than 3 cards) are a splash: a smaller share.
+ */
+export function pickBalanced(cands: Card[], colors: string, n: number): Pick[] {
+  const cs = colors.split('').filter(Boolean);
+  const avail = cands.filter((c, i, a) => a.findIndex((x) => x.name === c.name) === i);
+  if (cs.length <= 1) return avail.slice(0, n).map((card) => ({ card }));
+  const supply = Object.fromEntries(cs.map((c) => [c, avail.filter((x) => x.colorIdentity.includes(c)).length]));
+  const weight = Object.fromEntries(cs.map((c) => [c, supply[c] < 3 ? 0.5 : 1]));
+  const wsum = cs.reduce((s, c) => s + weight[c], 0);
+  const have: Record<string, number> = Object.fromEntries(cs.map((c) => [c, 0]));
+  const out: Pick[] = [];
+  const used = new Set<string>();
+  for (let i = 0; i < n; i++) {
+    const total = out.length + 1;
+    // the color furthest below its share
+    const need = cs.map((c) => [c, (weight[c] / wsum) * total - have[c]] as const).sort((a, b) => b[1] - a[1])[0];
+    let pick = need[1] > 0.5 ? avail.find((x) => !used.has(x.name) && x.colorIdentity.includes(need[0])) : undefined;
+    let swap: string | undefined;
+    if (!pick && need[1] > 0.5) {
+      // nothing left in that color: suggest swapping a mono-colored card into it
+      pick = avail.find((x) => !used.has(x.name) && x.colorIdentity.length === 1 && x.colorIdentity[0] !== need[0] && !x.supertypes.includes('Legendary'));
+      if (pick) swap = need[0];
+    }
+    pick ??= avail.find((x) => !used.has(x.name));
+    if (!pick) break;
+    used.add(pick.name);
+    const counts = swap ? [swap] : pick.colorIdentity;
+    counts.forEach((c) => have[c] !== undefined && have[c]++);
+    out.push(swap ? { card: pick, swap } : { card: pick });
+  }
+  return out;
+}
+
+/** "11 red · 9 white" for the chosen colors. */
+export function colorSplit(picks: { card: Card; swap?: string; qty?: number }[], colors: string): string {
+  const names: Record<string, string> = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+  return colors
+    .split('')
+    .filter(Boolean)
+    .map((c) => `${picks.filter((p) => (p.swap ? p.swap === c : p.card.colorIdentity.includes(c))).reduce((s, p) => s + (p.qty ?? 1), 0)} ${names[c]}`)
+    .join(' · ');
+}
 
 export async function brainstorm(
   opts: { kind: Deck['kind']; colors: string; goal: Goal; db: DB; settings: Settings },
@@ -170,43 +269,50 @@ export async function brainstorm(
     const legends = raw.map((sc) => ({ cmd: fromScryfall(sc), close: !exact.has(sc.id) }));
     say(`Found ${legends.length} legends. Counting ${colorName(colors)} classes`);
     const creatures = (await search(`t:creature id<=${idq}`, 3, signal)).map(fromScryfall);
-    const members = new Map<string, number>();
-    for (const c of creatures) for (const t of c.subtypes) if (CLASSES.has(t)) members.set(t, (members.get(t) ?? 0) + 1);
-    // how many legends already build around each class: fewer = more untapped
+    // themes: real classes, plus invented ones (like Gardener) that span several types
+    const themes: Theme[] = [...[...CLASSES].map(classTheme), ...CONCEPTS];
+    const members = new Map<string, Card[]>();
+    for (const th of themes) members.set(th.name, creatures.filter((c) => isMember(c, th)));
+    // how many legends already build around each theme: fewer = more untapped
     const mentions = new Map<string, number>();
     const solo = new Map<Card, number>();
-    for (const l of legends) {
-      for (const t of mentionedTypes(l.cmd, types).keys()) mentions.set(t, (mentions.get(t) ?? 0) + 1);
-      solo.set(l.cmd, rolesOf([], settings, l.cmd).shares[role]);
-    }
-    const classes = [...CLASSES].filter((t) => ((members.get(t) ?? 0) >= 5 || (mentions.get(t) ?? 0) > 0) && !isTaken(pool, t, colors));
-    const legendsFor = (t: string) =>
+    for (const l of legends) solo.set(l.cmd, rolesOf([], settings, l.cmd).shares[role]);
+    const cares = (l: Card, th: Theme) => th.types.some((t) => mentionedTypes(l, types).has(t)) || (!th.types.length && isMember(l, th));
+    for (const th of themes) mentions.set(th.name, legends.filter((l) => cares(l.cmd, th)).length);
+    const cs = colors.split('').filter(Boolean);
+    const balanceOf = (cards: Card[]) => (cs.length <= 1 ? 1 : Math.min(...cs.map((c) => cards.filter((x) => x.colorIdentity.includes(c)).length)) / Math.max(1, ...cs.map((c) => cards.filter((x) => x.colorIdentity.includes(c)).length)));
+    const usable = themes.filter((th) => ((members.get(th.name)?.length ?? 0) >= 5 || (mentions.get(th.name) ?? 0) > 0 || (th.invented && !th.types.length)) && !isTaken(pool, th.name, colors));
+    const legendsFor = (th: Theme) =>
       legends
-        .map((l) => ({ ...l, tribal: mentionedTypes(l.cmd, types).has(t), is: l.cmd.subtypes.includes(t) }))
+        .map((l) => ({ ...l, tribal: cares(l.cmd, th), is: l.cmd.subtypes.some((t) => th.types.includes(t)) }))
         .filter((l, i, arr) => (l.tribal || l.is) && arr.findIndex((x) => x.cmd.name === l.cmd.name) === i)
         .sort((a, b) => Number(a.close) - Number(b.close) || Number(b.tribal) - Number(a.tribal) || solo.get(b.cmd)! - solo.get(a.cmd)!);
-    const pre = (t: string) => {
-      const ls = legendsFor(t);
+    const pre = (th: Theme) => {
+      const ls = legendsFor(th);
+      const m = members.get(th.name) ?? [];
       const bestSolo = Math.max(0, ...ls.map((l) => solo.get(l.cmd)!));
-      return Math.min(25, members.get(t) ?? 0) + bestSolo * 0.6 + (ls.length ? 10 : 0) + 12 / (1 + (mentions.get(t) ?? 0)) + (pool.some((p) => p.type === t.toLowerCase()) ? -6 : 4);
+      return Math.min(25, m.length) + bestSolo * 0.6 + (ls.length ? 10 : 0) + 12 / (1 + (mentions.get(th.name) ?? 0)) + 12 * balanceOf(m) + (th.invented ? 6 : 0) + (pool.some((p) => p.type === th.name.toLowerCase()) ? -6 : 4);
     };
-    const shortlist = classes.sort((a, b) => pre(b) - pre(a)).slice(0, 8);
+    const ranked = usable.sort((a, b) => pre(b) - pre(a));
+    // always leave room for an invented class or two: the unusual ideas
+    const shortlist = [...ranked.filter((t) => !t.invented).slice(0, 6), ...ranked.filter((t) => t.invented).slice(0, 3)];
     if (!shortlist.length) return [];
-    say(`Shortlist: ${shortlist.map(plural).join(', ')}`);
+    say(`Shortlist: ${shortlist.map((t) => plural(t.name)).join(', ')}`);
 
     // most classes lean on spells as much as bodies: gather the role's instants and sorceries once
     say(`Gathering ${colorName(colors)} ${roleWord(role)} instants and sorceries`);
-    const spells = (await search(`(t:instant or t:sorcery) id<=${idq}`, 2, signal)).map(fromScryfall).filter((c) => autoTags(c).some((id) => TAG_BY_ID[id]?.axis === role)).slice(0, 14);
+    const spellPool = (await search(`(t:instant or t:sorcery) id<=${idq}`, 2, signal)).map(fromScryfall).filter((c) => autoTags(c).some((id) => TAG_BY_ID[id]?.axis === role));
 
     const ideas: Idea[] = [];
-    for (const theme of shortlist) {
+    for (const th of shortlist) {
       if (signal?.aborted) break;
-      say(`Pulling ${colorName(colors)} ${plural(theme)} and scoring them as a ${roleWord(role)} deck`);
-      const { cards: tr, total } = await searchT(`(t:"${theme}" or o:"${plural(theme)}") id<=${idq} -t:land`, 1, signal);
+      const theme = th.name;
+      say(`Pulling ${colorName(colors)} ${plural(theme)} (by type, text and art) and scoring them as a ${roleWord(role)} deck`);
+      const { cards: tr, total } = await searchT(`${themeQuery(th)} id<=${idq} -t:land`, 2, signal);
       const tribe = tr.map(fromScryfall);
-      const bodies = tribe.filter((c) => c.subtypes.includes(theme));
+      const bodies = tribe.filter((c) => isMember(c, th));
       if (bodies.length < 5) continue;
-      let ls = legendsFor(theme);
+      let ls = legendsFor(th);
       let similar = false;
       if (!ls.length) {
         // no legend of this class: the closest legend for the role, to retype
@@ -214,35 +320,44 @@ export async function brainstorm(
         similar = true;
       }
       const names = new Set(ls.map((o) => o.cmd.name));
-      const cards = tribe.filter((c) => !names.has(c.name)).slice(0, 26);
-      const deckCards = [...cards, ...spells.filter((s) => !cards.some((c) => c.name === s.name))];
+      const picks = pickBalanced(tribe.filter((c) => !names.has(c.name)), colors, 26);
+      const spellPicks = pickBalanced(spellPool.filter((x) => !picks.some((p) => p.card.name === x.name)), colors, 10);
+      const cards = picks.map((p) => p.card);
+      const deckCards = [...cards, ...spellPicks.map((p) => p.card)];
       let best: { l: (typeof ls)[0]; shares: Record<Axis, number>; stats: ReturnType<typeof deckStats>; fit: number } | null = null;
       for (const l of ls.slice(0, 4)) {
         const r = rolesOf(deckCards, settings, l.cmd);
-        const fit = 0.75 * r.shares[role] + 0.25 * solo.get(l.cmd)! + (l.tribal ? 12 : 0) + 8 / (1 + (mentions.get(theme) ?? 0)) - (l.close ? 6 : 0) - (similar ? 6 : 0);
+        const fit = 0.75 * r.shares[role] + 0.25 * solo.get(l.cmd)! + (l.tribal ? 12 : 0) + 8 / (1 + (mentions.get(theme) ?? 0)) + 10 * balanceOf(bodies) - (l.close ? 6 : 0) - (similar ? 6 : 0) + (th.invented ? 4 : 0);
         if (!best || fit > best.fit) best = { l, ...r, fit };
       }
       if (!best) continue;
+      const all = [...picks, ...spellPicks];
+      const swaps = Object.fromEntries(all.filter((p) => p.swap).map((p) => [p.card.name, p.swap!]));
       const tw = tweaksFor(best.l.cmd, theme, colors, role, best.l.close);
+      if (Object.keys(swaps).length) tw.unshift(`Color-swap ${Object.keys(swaps).length} card${Object.keys(swaps).length === 1 ? '' : 's'} (marked) so every color pulls its weight.`);
       ideas.push({
         type: theme,
+        theme: th,
         colors,
         kind,
         commander: best.l.cmd,
         closeLegend: best.l.close,
         similarLegend: similar,
         others: [...new Map(ls.filter((o) => o.cmd.name !== best!.l.cmd.name).map((o) => [o.cmd.name, o.cmd])).values()].slice(0, 3),
-        cards: [...cards, ...spells.filter((s) => !cards.some((c) => c.name === s.name)).slice(0, 10)],
-        members: Math.max(bodies.length, members.get(theme) ?? 0),
+        cards: all.map((p) => p.card),
+        swaps,
+        members: bodies.length,
         total,
         shares: best.shares,
         fit: best.fit,
         why: [
-          `${Math.max(bodies.length, members.get(theme) ?? 0)} ${colorName(colors)} ${plural(theme)}`,
+          ...(th.invented ? [`invented class: ${th.blurb}`] : []),
+          `${bodies.length} ${colorName(colors)} ${plural(theme)}`,
+          ...(cs.length > 1 ? [colorSplit(all, colors)] : []),
           ...((mentions.get(theme) ?? 0) <= 1 ? ['few legends build around them yet'] : []),
           ...topReasons(best.stats, role, cards.length),
         ],
-        tweaks: tw,
+        tweaks: tw.slice(0, 4),
       });
     }
     say('Done');
@@ -255,7 +370,13 @@ export async function brainstorm(
     const raw = (await search(`t:creature id<=${idq}`, 3, signal)).map(fromScryfall);
     const races = new Map<string, Card[]>();
     for (const c of raw) for (const t of c.subtypes) if (types.has(t) && !CLASSES.has(t) && !TOO_GENERIC.has(t)) races.set(t, [...(races.get(t) ?? []), c]);
-    const list = [...races.entries()].filter(([t, cs]) => cs.length >= 6 && !isTaken(pool, t, colors)).sort((a, b) => b[1].length - a[1].length).slice(0, 10);
+    // every color you picked should show up: rank races by size and by how evenly they spread over your colors
+    const want = colors.split('').filter(Boolean);
+    const spread = (cs: Card[]) => (want.length <= 1 ? 1 : Math.min(...want.map((c) => cs.filter((x) => x.colorIdentity.includes(c)).length)) / Math.max(1, ...want.map((c) => cs.filter((x) => x.colorIdentity.includes(c)).length)));
+    const list = [...races.entries()]
+      .filter(([t, cs]) => cs.length >= 6 && !isTaken(pool, t, colors))
+      .sort((a, b) => Math.min(30, b[1].length) * (0.4 + spread(b[1])) - Math.min(30, a[1].length) * (0.4 + spread(a[1])))
+      .slice(0, 10);
     say(`Races with enough cards: ${list.map(([t]) => plural(t)).join(', ')}`);
     say('Gathering spells that hit everyone and need no choices');
     const general = (await search(`-t:creature -t:land id<=${idq} (o:"all creatures" or o:"each creature" or o:"each player" or o:"each opponent" or o:"creatures you control")`, 2, signal)).map(fromScryfall).filter(noChoices);
@@ -265,7 +386,8 @@ export async function brainstorm(
       say(`Finding ${race} tokens and ${plural(race)} spells`);
       const tokens = dedupeTokens((await search(`t:token t:"${race}"`, 1, signal)).map(fromScryfall).filter((c) => c.types.includes('Creature') && c.subtypes.includes(race)));
       if (!tokens.length) continue; // a horde needs its 60 tokens
-      const themed = (await search(`-t:creature -t:land id<=${idq} (o:"${race}" or o:"${plural(race)}")`, 1, signal)).map(fromScryfall).filter(noChoices);
+      // on-theme by text or by art (a generic spell with ${race}s in the picture counts too)
+      const themed = (await search(`-t:creature -t:land id<=${idq} (o:"${race}" or o:"${plural(race)}" or art:"${race.toLowerCase()}")`, 2, signal)).map(fromScryfall).filter(noChoices);
       const kit: HordeKit = { race, colors, tokens, creatures: cs, spells: [...themed, ...general.filter((g) => !themed.some((t) => t.name === g.name))] };
       const built = buildHorde(kit, tier, settings);
       ideas.push({
@@ -277,8 +399,8 @@ export async function brainstorm(
         horde: built.horde,
         kit,
         built,
-        fit: 100 - 20 * Math.abs(built.horde.score - TIER_TARGET[tier]) + Math.min(15, cs.length) + Math.min(10, themed.length * 2) - (built.horde.tier === tier ? 0 : 40),
-        why: [`${cs.length} ${colorName(colors)} ${plural(race)}`, `${tokens.length} ${race} token${tokens.length === 1 ? '' : 's'} to pick from`, `${themed.length} on-theme spells`],
+        fit: 100 - 20 * Math.abs(built.horde.score - TIER_TARGET[tier]) + Math.min(15, cs.length) + Math.min(10, themed.length * 2) + 25 * spread(cs) - (built.horde.tier === tier ? 0 : 40),
+        why: [`${cs.length} ${colorName(colors)} ${plural(race)}`, ...(want.length > 1 ? [colorSplit([...built.creatures, ...built.spells], colors)] : []), `${tokens.length} ${race} token${tokens.length === 1 ? '' : 's'} to pick from`, `${themed.length} on-theme spells (text or art)`],
         tweaks: built.horde.tier !== tier ? [`Its tokens can't quite reach ${tier}: it plays ${built.horde.tier} at best.`] : [],
       });
     }
@@ -301,8 +423,8 @@ export interface HordeKit {
 }
 export interface Built {
   tokens: { card: Card; qty: number }[];
-  creatures: { card: Card; qty: number }[];
-  spells: { card: Card; qty: number }[];
+  creatures: { card: Card; qty: number; swap?: string }[];
+  spells: { card: Card; qty: number; swap?: string }[];
   horde: ReturnType<typeof hordeDifficulty>;
 }
 
@@ -343,13 +465,15 @@ export function buildHorde(kit: HordeKit, tier: Tier, settings: Settings): Built
   // creatures: easy hordes lean on the small ones, brutal on the big ones
   const sized = [...kit.creatures].sort((a, b) => num(a.power) - num(b.power));
   const pool = tier === 'Easy' ? sized.slice(0, Math.ceil(sized.length * 0.6)) : tier === 'Medium' ? sized : tier === 'Hard' ? sized.slice(Math.floor(sized.length * 0.25)) : sized.slice(Math.floor(sized.length * 0.45));
-  const picks = pool.filter((c) => !c.supertypes.includes('Legendary')).slice(0, 13).concat(pool.filter((c) => c.supertypes.includes('Legendary')).slice(0, 2));
+  // keep the original edhrec order within the size band, and every chosen color represented
+  const order = (xs: Card[]) => kit.creatures.filter((c) => xs.includes(c));
+  const picks = pickBalanced(order(pool.filter((c) => !c.supertypes.includes('Legendary'))), kit.colors, 13).concat(pickBalanced(order(pool.filter((c) => c.supertypes.includes('Legendary'))), kit.colors, 2));
   const creatures: Built['creatures'] = [];
   let left = 26;
-  for (const c of picks) {
+  for (const p of picks) {
     if (left <= 0) break;
-    const q = c.supertypes.includes('Legendary') ? 1 : Math.min(left, picks.length >= 13 ? 2 : 4);
-    creatures.push({ card: c, qty: q });
+    const q = p.card.supertypes.includes('Legendary') ? 1 : Math.min(left, picks.length >= 13 ? 2 : 4);
+    creatures.push({ card: p.card, qty: q, ...(p.swap ? { swap: p.swap } : {}) });
     left -= q;
   }
   for (let i = 0; left > 0 && creatures.length; i++) {
@@ -357,8 +481,7 @@ export function buildHorde(kit: HordeKit, tier: Tier, settings: Settings): Built
     if (!x.card.supertypes.includes('Legendary') && x.qty < 4) (x.qty++, left--);
     if (i > 200) break;
   }
-  const spellCards = kit.spells.slice(0, 14);
-  const spells: Built['spells'] = spellCards.map((c) => ({ card: c, qty: 1 }));
+  const spells: Built['spells'] = pickBalanced(kit.spells, kit.colors, 14).map((p) => ({ card: p.card, qty: 1, ...(p.swap ? { swap: p.swap } : {}) }));
   let sl = 40 - creatures.reduce((s, x) => s + x.qty, 0) - spells.length;
   for (let i = 0; sl > 0 && spells.length && i < 100; i++) {
     const x = spells[i % spells.length];
@@ -416,10 +539,10 @@ function tweaksFor(cmd: Card, theme: string, colors: string, role: Axis, close: 
     const missing = [...colors].filter((c) => !cmd.colorIdentity.includes(c));
     t.push(`Add ${missing.map((m) => `{${m}}`).join('')} to its cost or abilities so it leads a ${colorName(colors)} deck.`);
   }
-  if (!cmd.subtypes.includes(theme)) t.push(`Make it a ${theme} so it counts itself.`);
+  if (!cmd.subtypes.includes(theme) && !CONCEPTS.some((c) => c.name === theme && c.types.some((x) => cmd.subtypes.includes(x)))) t.push(`Make it a ${theme} so it counts itself.`);
   if (/convoke/.test(o)) t.push('Let teammates tap their creatures to help pay for convoke.');
   if (role === 'sup' && /you control|you gain|you draw|draw a card/.test(o) && !/each player|target player|teammate/.test(o)) t.push('Change "you" to "you and target teammate" so the whole table benefits.');
-  if (role === 'def' && !/vigilance|indestructible|defender/.test(o)) t.push('Give it vigilance or "other creatures you control get +0/+2".');
+  if (role === 'def' && !/indestructible|defender|\+0\/\+/.test(o)) t.push('Give it "other creatures you control get +0/+2" or indestructible.');
   if (role === 'ctl' && !/tap|destroy|exile|counter/.test(o)) t.push('Add a tap or freeze trigger when one of your ' + plural(theme) + ' enters.');
   if (role === 'atk' && !/haste|attacks|double strike/.test(o)) t.push(`Give your ${plural(theme)} haste, or a trigger when they attack.`);
   return t.slice(0, 3);
@@ -447,6 +570,8 @@ export interface ClassFit {
   legendIsClose?: boolean;
   taken?: string;
   cards: Card[];
+  /** smallest color's members ÷ largest color's (1 = even) */
+  balance?: number;
 }
 
 const COMBOS = (() => {
@@ -459,15 +584,28 @@ const COMBOS = (() => {
 })();
 
 /** Where a class lives: which colors have enough of them, and what role each would play. */
-export async function exploreClass(name: string, db: DB, settings: Settings, say: (l: string) => void, signal?: AbortSignal): Promise<{ type: string; fits: ClassFit[] }> {
+export async function exploreClass(name: string, db: DB, settings: Settings, say: (l: string) => void, signal?: AbortSignal): Promise<{ type: string; theme: Theme; fits: ClassFit[] }> {
   const types = await creatureTypes();
-  const want = singular(name.trim().replace(/^./, (c) => c.toUpperCase()));
-  const type = [...types].find((t) => t.toLowerCase() === want.toLowerCase()) ?? want;
-  if (types.size && !types.has(type)) throw new Error(`"${name}" isn't a creature type`);
-  say(`Gathering every ${type}`);
-  const all = (await search(`t:"${type}" or o:"${plural(type)}"`, 3, signal)).map(fromScryfall);
-  const bodies = all.filter((c) => c.subtypes.includes(type));
-  say(`${bodies.length} ${plural(type)} found. Checking every 1, 2 and 3 color mix`);
+  // "Barbarian" (a type), "Gardener" (an invented class), "Plant, Saproling" (types you list), or any word (searched in art and text)
+  const words = name.split(/[,/]+|\s+and\s+/).map((w) => w.trim()).filter(Boolean);
+  const asType = (w: string) => {
+    const s1 = singular(w.replace(/^./, (c) => c.toUpperCase()));
+    return [...types].find((t) => t.toLowerCase() === s1.toLowerCase());
+  };
+  const concept = CONCEPTS.find((c) => c.name.toLowerCase() === singular(name.trim()).toLowerCase());
+  const listed = words.map(asType).filter(Boolean) as string[];
+  let theme: Theme;
+  if (concept) theme = concept;
+  else if (listed.length === 1 && words.length === 1) theme = classTheme(listed[0]);
+  else if (listed.length) theme = { name: listed.join(' / '), types: listed, extra: listed.map((t) => `art:"${t.toLowerCase()}"`).join(' or '), invented: true };
+  else {
+    const w = name.trim().toLowerCase();
+    theme = { name: name.trim().replace(/^./, (c) => c.toUpperCase()), types: [], extra: `art:"${w}" or ft:"${w}" or o:"${w}" or name:"${w}"`, invented: true };
+  }
+  say(`Gathering ${plural(theme.name)} by type, text and art`);
+  const all = (await search(themeQuery(theme), 3, signal)).map(fromScryfall);
+  const bodies = all.filter((c) => (theme.types.length ? isMember(c, theme) : c.types.includes('Creature')));
+  say(`${bodies.length} ${plural(theme.name)} found. Checking every 1, 2 and 3 color mix`);
   const pool = poolOf(db);
   const fits: ClassFit[] = [];
   for (const k of COMBOS) {
@@ -479,12 +617,16 @@ export async function exploreClass(name: string, db: DB, settings: Settings, say
     const legends = cards.filter((c) => c.supertypes.includes('Legendary') && c.types.includes('Creature'));
     const exactL = legends.find((c) => colorKey(c.colorIdentity) === k);
     const legend = exactL ?? legends.sort((a, b) => b.colorIdentity.length - a.colorIdentity.length)[0];
-    const { shares } = rolesOf(cards.filter((c) => c !== legend).slice(0, 35), settings, legend);
-    const taken = pool.find((p) => p.type === type.toLowerCase() && p.colors === k);
-    fits.push({ colors: k, members: mem.length, shares, legend, legendIsClose: !!legend && !exactL, taken: taken?.deck, cards: cards.slice(0, 30) });
+    const picks = pickBalanced(cards.filter((c) => c !== legend), k, 35);
+    const { shares } = rolesOf(picks.map((p) => p.card), settings, legend);
+    const taken = pool.find((p) => p.type === theme.name.toLowerCase() && p.colors === k);
+    // how evenly the mix's colors share the members
+    const counts = [...k].map((x) => mem.filter((c) => c.colorIdentity.includes(x)).length);
+    fits.push({ colors: k, members: mem.length, shares, legend, legendIsClose: !!legend && !exactL, taken: taken?.deck, cards: picks.map((p) => p.card).slice(0, 30), balance: Math.min(...counts) / Math.max(...counts) });
   }
   say('Done');
-  return { type, fits: fits.sort((a, b) => b.members - a.members) };
+  // big pools first, but a lopsided mix ranks below a balanced one
+  return { type: theme.name, theme, fits: fits.sort((a, b) => b.members * (0.5 + (b.balance ?? 1)) - a.members * (0.5 + (a.balance ?? 1))) };
 }
 
 export { AXES };

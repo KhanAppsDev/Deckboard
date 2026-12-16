@@ -111,7 +111,8 @@ export const TAGS: TagDef[] = [
   { id: 'wall', axis: 'def', label: 'Blocker body', weight: 1.25, test: (c) => isCreature(c) && (kw(c, 'defender') || num(c.toughness) > num(c.power)) },
   { id: 'tough', axis: 'def', label: 'High toughness', weight: 1, test: (c) => isCreature(c) && num(c.toughness) >= 5 },
   { id: 'reach', axis: 'def', label: 'Reach', weight: 1, test: (c) => kw(c, 'reach') },
-  { id: 'vigilance', axis: 'def', label: 'Vigilance', weight: 0.75, test: (c, o) => kw(c, 'vigilance') || /have vigilance/.test(o) },
+  // vigilance lets a creature attack and still be around: an attacker's keyword
+  { id: 'vigilance', axis: 'atk', label: 'Vigilance', weight: 0.75, test: (c, o) => kw(c, 'vigilance') || /have vigilance/.test(o) },
   { id: 'protect', axis: 'def', label: 'Team protection', weight: 1.25, test: (c, o) => kw(c, 'indestructible') || /creatures you control (gain|have|get)[^.]*(indestructible|hexproof|protection)/.test(o) },
   { id: 'deterrent', axis: 'def', label: 'Punishes attackers', weight: 1.25, test: (_c, o) => /attacks you|can't attack( you)?\b|attacking creature[^.]*(gets|deals)|whenever [^.]*blocks/.test(o) },
 ];
@@ -360,7 +361,7 @@ export function upgradeSettings<T extends Partial<Settings>>(st: T): T {
 }
 
 /** Bump when the role tags change, so saved weights reset to the new defaults. */
-export const TAG_MODEL = 4;
+export const TAG_MODEL = 5;
 
 export const ROLE_NAME: Record<Axis, string> = { atk: 'DPS', sup: 'Support', ctl: 'CC', def: 'Tank' };
 
