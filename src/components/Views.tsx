@@ -223,7 +223,7 @@ function TypeTable({ decks }: { decks: Deck[] }) {
 /* ---------------- Cards library ---------------- */
 
 export function CardsView({ pred }: { pred: Pred }) {
-  const { db } = useStore();
+  const { db, readOnly } = useStore();
   const { openCard, editCustom } = useUI();
   const [only, setOnly] = useState<'all' | 'custom' | 'unknown' | 'edited'>('all');
   const [sort, setSort] = useState<'name' | 'decks' | 'mv'>('name');
@@ -268,7 +268,7 @@ export function CardsView({ pred }: { pred: Pred }) {
         </select>
         <span className="text-mute text-[12px]">{cards.length} cards</span>
         <div className="flex-1" />
-        <button className="btn btn-primary" onClick={() => editCustom(null)}>+ New custom card</button>
+        {!readOnly && <button className="btn btn-primary" onClick={() => editCustom(null)}>+ New custom card</button>}
       </div>
       <div className="rounded-md border border-line bg-surface">
         <table className="w-full text-[12.5px]">
@@ -284,7 +284,7 @@ export function CardsView({ pred }: { pred: Pred }) {
           </thead>
           <tbody>
             {cards.map((c) => (
-              <CardLibRow key={c.key} c={c} n={usage.get(c.key) ?? 0} onClick={() => (c.typeLine === 'Unknown' ? editCustom(c, c.key) : openCard(c.key))} />
+              <CardLibRow key={c.key} c={c} n={usage.get(c.key) ?? 0} onClick={() => (c.typeLine === 'Unknown' ? !readOnly && editCustom(c, c.key) : openCard(c.key))} />
             ))}
           </tbody>
         </table>

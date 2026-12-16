@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { initializeApp } from 'firebase/app';
 import { GoogleAuthProvider, getAuth, getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth';
-import { collection, doc, getDoc, getDocs, initializeFirestore, onSnapshot, writeBatch, type QuerySnapshot, type DocumentData } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, initializeFirestore, onSnapshot, setDoc, writeBatch, type QuerySnapshot, type DocumentData } from 'firebase/firestore';
 import { toast } from 'sonner';
 import { firebaseConfig } from './firebaseConfig';
 import type { Card, DB, Deck } from './types';
@@ -86,6 +86,33 @@ export function useCloudSync(db: DB, setDb: (fn: (d: DB) => DB) => void, ready: 
   const dbRef = useRef(db);
   dbRef.current = db;
   const pushing = useRef(false);
+  const [shared, setSharedState] = useState(false);
+
+  /* is this account's board shared publicly? (users/{uid}.public) */
+  useEffect(() => {
+    if (!user) {
+      setSharedState(false);
+      return;
+    }
+    return onSnapshot(
+      doc(fs, 'users', user.uid),
+      (snap) => setSharedState(!!snap.data()?.public),
+      () => setSharedState(false),
+    );
+  }, [user]);
+
+  const setShared = useCallback(
+    async (on: boolean) => {
+      if (!user) return;
+      try {
+        await setDoc(doc(fs, 'users', user.uid), { public: on, name: user.displayName ?? '', photo: user.photoURL ?? '', updatedAt: Date.now() }, { merge: true });
+        toast.success(on ? 'Your Deckboard is shared — anyone with the link can view it' : 'Sharing turned off — your link no longer works');
+      } catch (e: unknown) {
+        toast.error(`Couldn't change sharing: ${(e as Error).message}`);
+      }
+    },
+    [user],
+  );
 
   useEffect(() => {
     getRedirectResult(auth).catch((e) => console.warn('redirect sign-in', e));
@@ -284,7 +311,69 @@ export function useCloudSync(db: DB, setDb: (fn: (d: DB) => DB) => void, ready: 
     toast('Signed out. Your decks stay on this device; sign in again to sync.');
   }, []);
 
-  return { user, authReady, status, signIn, signOut: signOutUser };
+  return { user, authReady, status, signIn, signOut: signOutUser, shared, setShared };
 }
 
 export type Cloud = ReturnType<typeof useCloudSync>;
+
+/* ---------- view someone's shared board (read-only, no sign-in needed) ---------- */
+export type ViewerState = { status: 'loading' | 'ok' | 'private'; name?: string; photo?: string };
+
+export function watchPublicBoard(uid: string, onData: (fn: (d: DB) => DB) => void, onState: (s: ViewerState) => void): () => void {
+  const unsubs: (() => void)[] = [];
+  const fail = (e: { code?: string }) => {
+    console.warn(e);
+    onState({ status: 'private' });
+  };
+  unsubs.push(
+    onSnapshot(
+      doc(fs, 'users', uid),
+      (snap) => {
+        const d = snap.data();
+        if (!d?.public) return onState({ status: 'private' });
+        onState({ status: 'ok', name: d.name, photo: d.photo });
+      },
+      fail,
+    ),
+  );
+  unsubs.push(
+    onSnapshot(
+      collection(fs, 'users', uid, 'decks'),
+      (snap) => {
+        const decks = snap.docs.map((x) => x.data() as Deck & { order: number }).sort((a, b) => a.order - b.order).map(({ order: _o, ...rest }) => cleanDeckNotes(rest as Deck));
+        onData((cur) => ({ ...cur, decks }));
+      },
+      fail,
+    ),
+  );
+  unsubs.push(
+    onSnapshot(
+      collection(fs, 'users', uid, 'cards'),
+      (snap) => {
+        const cards: Record<string, Card> = {};
+        for (const x of snap.docs) {
+          const c = x.data() as Card;
+          cards[c.key] = c;
+        }
+        onData((cur) => ({ ...cur, cards }));
+      },
+      fail,
+    ),
+  );
+  unsubs.push(
+    onSnapshot(
+      doc(fs, 'users', uid, 'meta', 'main'),
+      (snap) => {
+        const m = snap.data();
+        if (m) onData((cur) => ({ ...cur, overrides: m.overrides ?? {}, settings: { ...cur.settings, ...upgradeSettings(m.settings ?? {}) } }));
+      },
+      fail,
+    ),
+  );
+  return () => unsubs.forEach((u) => u());
+}
+
+export const shareLink = (uid: string) => {
+  const base = location.protocol.startsWith('http') ? location.origin + location.pathname : 'https://khanappsdev.github.io/Deckboard/';
+  return `${base}?u=${encodeURIComponent(uid)}`;
+};

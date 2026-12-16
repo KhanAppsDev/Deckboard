@@ -5,7 +5,7 @@ import type { Card, DB, Deck, DeckKind, Entry, Settings, TagOverride } from './t
 import { defaultTagWeights, deckStats, scaledScores, type DeckStats } from './analysis';
 import { mergeEntries, parseDecklist } from './parse';
 import { lookupCards, lookupNames, type LookupRequest } from './scryfall';
-import { useCloudSync, type Cloud } from './cloud';
+import { useCloudSync, watchPublicBoard, type Cloud, type ViewerState } from './cloud';
 import { cleanDeckNotes, makePlaceholder, normName } from './cardutil';
 
 const DB_KEY = 'deckboard:db';
@@ -40,6 +40,9 @@ interface Store {
   fileName: string | null;
   saveState: 'saved' | 'saving' | 'unsaved' | 'needs-permission';
   cloud: Cloud;
+  /** set when viewing someone else's shared board (?u=…): everything is read-only */
+  viewer: (ViewerState & { uid: string }) | null;
+  readOnly: boolean;
   createDeck: (name: string, kind: DeckKind, list: string) => Promise<Deck>;
   updateDeckList: (id: string, list: string) => Promise<void>;
   patchDeck: (id: string, patch: Partial<Deck>) => void;
@@ -90,9 +93,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [saveState, setSaveState] = useState<Store['saveState']>('saved');
   const dbRef = useRef(db);
   dbRef.current = db;
+  const [viewUid] = useState(() => new URLSearchParams(location.search).get('u'));
+  const [viewer, setViewer] = useState<(ViewerState & { uid: string }) | null>(viewUid ? { uid: viewUid, status: 'loading' } : null);
+  const readOnly = !!viewUid;
+
+  // shared board: stream the owner's data, never touch this browser's own decks
+  useEffect(() => {
+    if (!viewUid) return;
+    setReady(true);
+    return watchPublicBoard(viewUid, (fn) => setDb((d) => fn(d)), (st) => setViewer({ uid: viewUid, ...st }));
+  }, [viewUid]);
 
   // load
   useEffect(() => {
+    if (viewUid) return;
     (async () => {
       try {
         const stored = await get(DB_KEY);
@@ -126,7 +140,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const timer = useRef<number>();
   const firstRun = useRef(true);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || viewUid) return;
     if (firstRun.current) {
       firstRun.current = false;
       return;
@@ -156,8 +170,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }, 700);
   }, [db, ready, fh]);
 
-  const mutate = useCallback((fn: (d: DB) => DB) => setDb((d) => fn(d)), []);
-  const cloud = useCloudSync(db, mutate, ready);
+  const mutate = useCallback(
+    (fn: (d: DB) => DB) => {
+      if (viewUid) return; // read-only view of someone else's board
+      setDb((d) => fn(d));
+    },
+    [viewUid],
+  );
+  const cloud = useCloudSync(db, mutate, ready && !viewUid);
 
   /**
    * Resolve parsed entries to cards: exact printings (set + number) first, then names.
@@ -453,7 +473,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const scores = useMemo(() => scaledScores(stats, db.decks, db.settings), [stats, db.decks, db.settings]);
 
   const value: Store = {
-    db, ready, stats, scores, fileName: fh?.name ?? null, saveState, cloud,
+    db, ready, stats, scores, fileName: fh?.name ?? null, saveState, cloud, viewer, readOnly,
     createDeck, updateDeckList, patchDeck, deleteDeck, duplicateDeck, moveDeck, upsertCard, deleteCard, setOverride, revertCard,
     updateSettings, refreshCards, replaceDB, linkFile, openFile, regrantFile, unlinkFile,
   };

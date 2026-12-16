@@ -13,7 +13,7 @@ import { CardDrawer, DeckDrawer } from './components/Drawers';
 import { AnalysisView, CardsView, CompareView } from './components/Views';
 import { SettingsDialog } from './components/Settings';
 import { CommandMenu } from './components/CommandMenu';
-import { SyncButton } from './components/Sync';
+import { SyncButton, ViewerBadge } from './components/Sync';
 import { readImportHash, type ImportPayload } from './lib/importLink';
 
 const VIEWS: { id: ViewMode; label: string; icon: string }[] = [
@@ -43,6 +43,7 @@ export default function App() {
 
   // "Send to Deckboard" bookmark lands here with #import=…
   useEffect(() => {
+    if (store.readOnly) return;
     const take = () => {
       const p = readImportHash(location.hash);
       if (!p) return;
@@ -125,18 +126,28 @@ export default function App() {
               {filterBox}
             </div>
             <div className="flex-1" />
-            <button className={'hidden lg:inline text-[11.5px] ' + (saveState === 'needs-permission' ? 'text-accent' : 'text-mute')} onClick={() => (saveState === 'needs-permission' ? store.regrantFile() : setSettingsOpen(true))}>
-              {saveLabel}
-            </button>
-            <SyncButton />
+            {store.readOnly ? (
+              <ViewerBadge />
+            ) : (
+              <>
+                <button className={'hidden lg:inline text-[11.5px] ' + (saveState === 'needs-permission' ? 'text-accent' : 'text-mute')} onClick={() => (saveState === 'needs-permission' ? store.regrantFile() : setSettingsOpen(true))}>
+                  {saveLabel}
+                </button>
+                <SyncButton />
+              </>
+            )}
             <button className="btn" onClick={() => setCmdOpen(true)} aria-label="Search">
               <span className="hidden sm:inline">Search</span>
               <span className="sm:hidden">⌕</span>
               <span className="kbd hidden lg:inline-flex">Ctrl K</span>
             </button>
-            <button className="btn hidden lg:inline-flex" onClick={() => setCustom({ open: true, card: null })}>+ Custom card</button>
-            <button className="btn btn-primary" onClick={() => setEditor({ open: true, id: null, kind: 'player', prefill: null })}>+ Deck</button>
-            <button className="btn btn-ghost px-2" onClick={() => setSettingsOpen(true)} aria-label="Settings">⚙</button>
+            {!store.readOnly && (
+              <>
+                <button className="btn hidden lg:inline-flex" onClick={() => setCustom({ open: true, card: null })}>+ Custom card</button>
+                <button className="btn btn-primary" onClick={() => setEditor({ open: true, id: null, kind: 'player', prefill: null })}>+ Deck</button>
+                <button className="btn btn-ghost px-2" onClick={() => setSettingsOpen(true)} aria-label="Settings">⚙</button>
+              </>
+            )}
           </div>
           <nav className="md:hidden grid grid-cols-4 gap-1 px-2 pb-2">
             <Tabs tab={tab} setTab={setTab} />
@@ -177,8 +188,16 @@ export default function App() {
           )}
         </header>
 
-        {!ready ? (
+        {!ready || store.viewer?.status === 'loading' ? (
           <div className="flex-1 grid place-items-center text-mute">Loading…</div>
+        ) : store.viewer?.status === 'private' ? (
+          <div className="flex-1 grid place-items-center p-6">
+            <div className="max-w-sm text-center">
+              <h2 className="font-display text-2xl mb-2">This Deckboard isn't shared</h2>
+              <p className="text-mute mb-5">The owner hasn't turned on sharing, or turned it off.</p>
+              <a className="btn btn-primary" href={location.origin + location.pathname}>Open my own Deckboard</a>
+            </div>
+          </div>
         ) : tab === 'board' ? (
           <Board decks={shown} view={view} group={group} order={order} pred={pred} hideNonMatch={hideNon} />
         ) : tab === 'analysis' ? (

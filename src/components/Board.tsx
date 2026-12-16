@@ -33,6 +33,10 @@ interface BoardProps {
 
 export function Board({ decks, view, group, order, pred, hideNonMatch }: BoardProps) {
   const { editDeckList } = useUI();
+  const { readOnly } = useStore();
+  if (!decks.length && readOnly) {
+    return <div className="flex-1 grid place-items-center text-mute">No decks shared yet.</div>;
+  }
   if (!decks.length) {
     return (
       <div className="flex-1 grid place-items-center">
@@ -53,10 +57,12 @@ export function Board({ decks, view, group, order, pred, hideNonMatch }: BoardPr
         {decks.map((d) => (
           <DeckColumn key={d.id} deck={d} view={view} group={view === 'curve' ? 'mv' : group} order={order} pred={pred} hideNonMatch={hideNonMatch} />
         ))}
-        <div className="w-40 shrink-0 snap-start flex flex-col gap-2 pt-1">
-          <button className="btn justify-center" onClick={() => editDeckList(null, 'player')}>+ Player deck</button>
-          <button className="btn justify-center" onClick={() => editDeckList(null, 'horde')}>+ Horde deck</button>
-        </div>
+        {!readOnly && (
+          <div className="w-40 shrink-0 snap-start flex flex-col gap-2 pt-1">
+            <button className="btn justify-center" onClick={() => editDeckList(null, 'player')}>+ Player deck</button>
+            <button className="btn justify-center" onClick={() => editDeckList(null, 'horde')}>+ Horde deck</button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -65,7 +71,7 @@ export function Board({ decks, view, group, order, pred, hideNonMatch }: BoardPr
 const colWidth = (v: ViewMode) => (v === 'visual' ? 262 : v === 'stacks' ? 236 : 252);
 
 const DeckColumn = memo(function DeckColumn({ deck, view, group, order, pred, hideNonMatch }: { deck: Deck; view: ViewMode; group: GroupBy; order: OrderBy; pred: Pred; hideNonMatch: boolean }) {
-  const { db, stats, scores } = useStore();
+  const { db, stats, scores, readOnly } = useStore();
   const { openCard, editCustom } = useUI();
   const st = stats.get(deck.id)!;
   const sc = scores.get(deck.id) ?? { atk: 0, sup: 0, ctl: 0, def: 0 };
@@ -75,7 +81,7 @@ const DeckColumn = memo(function DeckColumn({ deck, view, group, order, pred, hi
   const groups = useMemo(() => groupRows(visible, group, order), [visible, group, order]);
   const matchCount = matches ? rows.filter((r) => matches.has(r.entry.key)).reduce((s, r) => s + r.entry.qty, 0) : null;
 
-  const click = (r: Row) => (r.card.typeLine === 'Unknown' ? editCustom(r.card, r.entry.key) : openCard(r.card.key, deck.id));
+  const click = (r: Row) => (r.card.typeLine === 'Unknown' ? !readOnly && editCustom(r.card, r.entry.key) : openCard(r.card.key, deck.id));
 
   return (
     <section className="shrink-0 snap-start rounded-md border border-line bg-surface flex flex-col" style={{ width: `min(${colWidth(view)}px, calc(100vw - 44px))` }}>
@@ -127,6 +133,7 @@ function Stack({ rows, matches, onClick }: { rows: Row[]; matches: Set<string> |
 }
 
 function CardRow({ r, dim, onClick }: { r: Row; dim: boolean; onClick: () => void }) {
+  const { readOnly } = useStore();
   const unknown = r.card.typeLine === 'Unknown';
   return (
     <li>
@@ -144,7 +151,7 @@ function CardRow({ r, dim, onClick }: { r: Row; dim: boolean; onClick: () => voi
           {r.card.isToken && !unknown && <span className="ml-1 font-mono text-[10.5px] text-mute">{tokenStats(r.card)}</span>}
           {r.card.edited && <span className="ml-1 text-[9.5px] text-accent align-[1px]" title="Edited by you">✎</span>}
         </span>
-        {unknown ? <span className="text-[10px] text-atk shrink-0">{r.card.isToken ? 'set stats' : 'add stats'}</span> : <ManaCost cost={r.card.manaCost.split(' // ')[0]} size={12} />}
+        {unknown ? <span className="text-[10px] text-atk shrink-0">{readOnly ? 'no stats' : r.card.isToken ? 'set stats' : 'add stats'}</span> : <ManaCost cost={r.card.manaCost.split(' // ')[0]} size={12} />}
       </button>
     </li>
   );
@@ -152,7 +159,7 @@ function CardRow({ r, dim, onClick }: { r: Row; dim: boolean; onClick: () => voi
 
 function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckStats; sc: Record<'atk' | 'sup' | 'ctl' | 'def', number>; matchCount: number | null; view: ViewMode }) {
   const { openDeck, editDeckList } = useUI();
-  const { patchDeck, deleteDeck, duplicateDeck, moveDeck } = useStore();
+  const { patchDeck, deleteDeck, duplicateDeck, moveDeck, readOnly } = useStore();
   const isHorde = deck.kind === 'horde';
   return (
     <header className="p-2.5 border-b border-line sticky top-0 z-10 bg-surface rounded-t-md">
@@ -168,7 +175,7 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
             {matchCount != null && <span className="text-accent font-mono">· {matchCount} match</span>}
           </div>
         </button>
-        <DM.Root>
+        {!readOnly && <DM.Root>
           <DM.Trigger className="btn btn-ghost h-6 px-1.5" aria-label="Deck menu">⋯</DM.Trigger>
           <DM.Portal>
             <DM.Content align="end" sideOffset={4} className="z-50 min-w-[170px] rounded-md border border-line bg-surface p-1 shadow-xl text-[12.5px]">
@@ -191,13 +198,13 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
               </DM.Item>
             </DM.Content>
           </DM.Portal>
-        </DM.Root>
+        </DM.Root>}
       </div>
 
       <div className="mt-2">
         {st.unknown > 0 && (
           <p className="mb-1.5 text-[11px] leading-snug" style={{ color: 'var(--atk)' }}>
-            {st.unknown} card{st.unknown > 1 ? 's' : ''} still need stats, so {isHorde ? 'the difficulty' : 'these scores'} leave{isHorde ? 's' : ''} them out. Click the red names below.
+            {st.unknown} card{st.unknown > 1 ? 's' : ''} still need stats, so {isHorde ? 'the difficulty' : 'these scores'} leave{isHorde ? 's' : ''} them out.{readOnly ? '' : ' Click the red names below.'}
           </p>
         )}
         {isHorde ? (

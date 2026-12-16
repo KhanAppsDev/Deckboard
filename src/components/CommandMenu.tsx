@@ -5,7 +5,7 @@ import { useUI } from '../lib/ui';
 import { ManaCost } from './bits';
 
 export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { db } = useStore();
+  const { db, readOnly } = useStore();
   const ui = useUI();
   const run = (fn: () => void) => {
     onClose();
@@ -25,14 +25,18 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
               <Command.Empty className="p-4 text-mute text-[12.5px]">Nothing found.</Command.Empty>
               <Command.Group heading="Actions">
                 {[
-                  ['New player deck', () => ui.editDeckList(null, 'player')],
-                  ['New horde deck', () => ui.editDeckList(null, 'horde')],
-                  ['New custom card', () => ui.editCustom(null)],
+                  ...(readOnly
+                    ? []
+                    : [
+                        ['New player deck', () => ui.editDeckList(null, 'player')],
+                        ['New horde deck', () => ui.editDeckList(null, 'horde')],
+                        ['New custom card', () => ui.editCustom(null)],
+                      ]),
                   ['Go to board', () => ui.setTab('board')],
                   ['Go to analysis', () => ui.setTab('analysis')],
                   ['Go to card library', () => ui.setTab('cards')],
                   ['Compare two decks', () => ui.setTab('compare')],
-                  ['Settings & saving', () => ui.openSettings()],
+                  ...(readOnly ? [] : [['Settings & saving', () => ui.openSettings()]]),
                   ['Clear filter', () => ui.setFilter('')],
                 ].map(([l, fn]) => (
                   <Command.Item key={l as string} onSelect={() => run(fn as () => void)} className="px-2.5 h-8 flex items-center rounded text-[13px] cursor-default">

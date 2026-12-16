@@ -26,7 +26,7 @@ function Side({ open, onClose, children, width = 520 }: { open: boolean; onClose
 const AXIS_COLOR: Record<Axis, string> = { atk: 'var(--atk)', sup: 'var(--sup)', ctl: 'var(--ctl)', def: 'var(--def)' };
 
 export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose: () => void }) {
-  const { db, stats, scores, patchDeck } = useStore();
+  const { db, stats, scores, patchDeck, readOnly } = useStore();
   const { editDeckList, openCard } = useUI();
   const deck = db.decks.find((d) => d.id === deckId);
   const st = deck ? stats.get(deck.id) : undefined;
@@ -50,7 +50,7 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
               </Drawer.Description>
             </div>
             <div className="flex gap-1.5">
-              <button className="btn" onClick={() => editDeckList(deck.id)}>Edit list</button>
+              {!readOnly && <button className="btn" onClick={() => editDeckList(deck.id)}>Edit list</button>}
               <button className="btn btn-ghost" onClick={onClose} aria-label="Close">✕</button>
             </div>
           </div>
@@ -144,10 +144,19 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
             </div>
           </section>
 
-          <section className="mt-6">
-            <label className="label" htmlFor="deck-notes">Notes</label>
-            <textarea id="deck-notes" className="textarea font-sans text-[13px] h-24 mt-1" defaultValue={deck.notes ?? ''} onBlur={(e) => patchDeck(deck.id, { notes: e.target.value })} />
-          </section>
+          {readOnly ? (
+            deck.notes && (
+              <section className="mt-6">
+                <div className="label">Notes</div>
+                <p className="mt-1 text-[13px] whitespace-pre-wrap">{deck.notes}</p>
+              </section>
+            )
+          ) : (
+            <section className="mt-6">
+              <label className="label" htmlFor="deck-notes">Notes</label>
+              <textarea id="deck-notes" className="textarea font-sans text-[13px] h-24 mt-1" defaultValue={deck.notes ?? ''} onBlur={(e) => patchDeck(deck.id, { notes: e.target.value })} />
+            </section>
+          )}
         </div>
       )}
     </Side>
@@ -155,7 +164,7 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
 }
 
 export function CardDrawer({ cardKey, onClose }: { cardKey: string | null; onClose: () => void }) {
-  const { db, setOverride, refreshCards, revertCard } = useStore();
+  const { db, setOverride, refreshCards, revertCard, readOnly } = useStore();
   const { editCustom, openDeck } = useUI();
   const card = cardKey ? db.cards[cardKey] : undefined;
   const ov = (card && db.overrides[card.key]) ?? { add: [], remove: [] };
@@ -202,15 +211,17 @@ export function CardDrawer({ cardKey, onClose }: { cardKey: string | null; onClo
                 <CardFace card={card} width={220} />
               )}
               <div className="flex flex-col gap-1.5 mt-3">
-                <button className="btn btn-primary justify-center" onClick={() => editCustom(card, card.key)}>
-                  Edit card
-                </button>
-                {card.edited && (
+                {!readOnly && (
+                  <button className="btn btn-primary justify-center" onClick={() => editCustom(card, card.key)}>
+                    Edit card
+                  </button>
+                )}
+                {card.edited && !readOnly && (
                   <button className="btn justify-center" onClick={() => revertCard(card.key)} title="Throw away your changes">
                     Revert to Scryfall version
                   </button>
                 )}
-                {!card.isCustom && <button className="btn justify-center" onClick={() => refreshCards([card.key])}>Refresh from Scryfall</button>}
+                {!card.isCustom && !readOnly && <button className="btn justify-center" onClick={() => refreshCards([card.key])}>Refresh from Scryfall</button>}
                 {card.scryfallUri && (
                   <a className="btn justify-center" href={card.scryfallUri} target="_blank" rel="noreferrer">Open on Scryfall ↗</a>
                 )}
@@ -239,7 +250,7 @@ export function CardDrawer({ cardKey, onClose }: { cardKey: string | null; onClo
                 ))}
               </div>
               <div className="mt-4">
-                <div className="label mb-1.5">Tags · click to fix</div>
+                <div className="label mb-1.5">{readOnly ? 'Tags' : 'Tags · click to fix'}</div>
                 {AXES.map((a) => (
                   <div key={a} className="flex flex-wrap gap-1 mb-1.5">
                     {TAGS.filter((t) => t.axis === a).map((t) => {
@@ -248,7 +259,8 @@ export function CardDrawer({ cardKey, onClose }: { cardKey: string | null; onClo
                       return (
                         <button
                           key={t.id}
-                          onClick={() => toggle(t.id)}
+                          onClick={() => !readOnly && toggle(t.id)}
+                          disabled={readOnly}
                           className="chip transition-colors"
                           title={manual ? 'Changed by you' : auto.includes(t.id) ? 'Detected automatically' : 'Not detected'}
                           style={on ? { color: 'var(--ink)', borderColor: AXIS_COLOR[a], background: `color-mix(in srgb, ${AXIS_COLOR[a]} 18%, transparent)` } : { opacity: 0.6 }}
