@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { toast } from 'sonner';
-import type { Card } from '../lib/types';
+import type { Card, Entry } from '../lib/types';
+import { lookupNames } from '../lib/scryfall';
 import { useStore } from '../lib/store';
-import { cardKeyFor, detectKeywords, splitTypeLine } from '../lib/cardutil';
+import { cardKeyFor, detectKeywords, normName, splitTypeLine } from '../lib/cardutil';
 import { bestDeck, cardImages, cardWords, matchPictures, readingOf, colorChange, swapCost, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
 import { ManaCost } from './bits';
 import { snapshot } from '../lib/changes';
@@ -16,7 +17,7 @@ const confColor = (s: number) => (s >= 0.85 ? 'var(--sup)' : s >= 0.6 ? 'var(--a
 const confWord = (s: number) => (s >= 0.85 ? 'sure' : s >= 0.6 ? 'likely' : 'guess');
 
 export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: string | null; onClose: () => void }) {
-  const { db, upsertCard, patchDeck, updateSettings } = useStore();
+  const { db, upsertCard, patchDeck, updateSettings, addToDeck } = useStore();
   const [stage, setStage] = useState<Stage>({ kind: 'pick' });
   const [fileName, setFileName] = useState('');
   const [scans, setScans] = useState<Scan[]>([]);
@@ -116,6 +117,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
   const editReading = (scan: number, patch: Partial<Reading>) =>
     update(scan, (p) => {
       const n = { ...p, reading: { ...p.reading, ...patch } };
+      if (p.kind === 'add') return n; // a new card: just take the edit
       const keepUse = p.use;
       settle(n, byKey.get(n.match ?? ''));
       n.use = n.kind === 'none' || n.kind === 'basic' ? false : keepUse || n.kind === 'edited';
@@ -123,6 +125,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
     });
   const setMatch = (scan: number, key: string | null) =>
     update(scan, (p) => {
+      if (key === ADD) return { ...p, match: null, picture: false, kind: 'add', use: true, changes: [] };
       const n = { ...p, match: key, picture: false };
       settle(n, byKey.get(key ?? ''));
       return n;
@@ -134,14 +137,44 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
     basic: plans.filter((p) => p.kind === 'basic').length,
     none: plans.filter((p) => p.kind === 'none').length,
     check: plans.filter((p) => needsCheck(p)).length,
-    use: plans.filter((p) => p.use && (p.match || (p.kind === 'cover' && p.coverDeck) || p.kind === 'rules')).length,
+    use: plans.filter((p) => p.use && (p.match || (p.kind === 'cover' && p.coverDeck) || p.kind === 'rules' || p.kind === 'add')).length,
+    add: plans.filter((p) => p.kind === 'add' && p.use).length,
     covers: plans.filter((p) => p.kind === 'cover' || p.kind === 'rules').length,
   };
   const dupes = new Map<string, number>();
   plans.forEach((p) => p.match && dupes.set(p.match, (dupes.get(p.match) ?? 0) + 1));
 
-  function apply() {
-    let n = 0, covers = 0;
+  async function apply() {
+    let n = 0, covers = 0, added = 0;
+    // cards that weren't in the deck: the real card from Scryfall when the name is one, otherwise a custom card from what was read
+    const adds = plans.filter((p) => p.use && p.kind === 'add' && p.reading.name.trim());
+    if (adds.length && target) {
+      const id = toast.loading(`Adding ${adds.length} card${adds.length === 1 ? '' : 's'} to ${deck?.name}…`);
+      const found = await lookupNames(adds.map((p) => p.reading.name)).catch(() => ({ found: new Map<string, Card>(), notFound: [] as string[] }));
+      const entries: Entry[] = [];
+      for (const p of adds) {
+        const qty = 1 + p.copies.length;
+        let card = found.found.get(normName(p.reading.name));
+        if (card) {
+          if (!db.cards[card.key]) upsertCard(card);
+        } else {
+          const r = p.reading;
+          const img = cardImages(scans[p.scan]);
+          const tl = splitTypeLine(r.typeLine || 'Creature');
+          card = {
+            key: '', name: r.name.trim(), manaCost: '', cmc: 0, typeLine: r.typeLine || 'Creature', types: tl.types, subtypes: tl.subtypes, supertypes: tl.supertypes,
+            power: r.power, toughness: r.toughness, oracle: r.rules, keywords: detectKeywords(r.rules), colors: Array.isArray(r.frame) ? r.frame : [], colorIdentity: Array.isArray(r.frame) ? r.frame : [],
+            imageSmall: img.small, imageNormal: img.normal, imageArt: img.art, isCustom: true,
+          };
+          card.key = cardKeyFor(card);
+          upsertCard(card);
+        }
+        entries.push({ name: card.name, key: card.key, qty, section: 'main' });
+        added += qty;
+      }
+      addToDeck(target, entries);
+      toast.dismiss(id);
+    }
     for (const p of plans) {
       if (p.use && p.kind === 'cover' && p.coverDeck) {
         patchDeck(p.coverDeck, { cover: cardImages(scans[p.scan]).cover });
@@ -191,7 +224,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
       upsertCard(card, orig.key, target);
       n++;
     }
-    const parts = [n ? `${n} card${n === 1 ? '' : 's'} in ${deck?.name ?? 'your deck'}` : '', covers ? `${covers} How to Play card${covers === 1 ? '' : 's'}` : ''].filter(Boolean);
+    const parts = [n ? `${n} card${n === 1 ? '' : 's'} in ${deck?.name ?? 'your deck'}` : '', added ? `added ${added} new card${added === 1 ? '' : 's'}` : '', covers ? `${covers} How to Play card${covers === 1 ? '' : 's'}` : ''].filter(Boolean);
     toast.success(`Updated ${parts.join(' and ')}`, n ? { description: 'Mana costs were kept from the original cards. Open a card and choose Edit card to change one.' } : undefined);
     onClose();
   }
@@ -342,7 +375,10 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
   );
 }
 
+const ADD = '__add__';
+
 function needsCheck(p: Plan) {
+  if (p.kind === 'add') return false;
   if (p.kind === 'basic' || p.kind === 'rules') return false;
   if (p.kind === 'cover') return !p.coverDeck;
   return !p.match || confidence(p) < 0.85;
@@ -358,7 +394,7 @@ function Row({ p, scan, cards, hordes, onCover, orig, dupe, open, toggle, onMatc
   const suggested = new Set(p.guesses.map((x) => x.key));
   const others = cards.filter((c) => !suggested.has(c.key)).sort((a, b) => a.name.localeCompare(b.name));
   const status =
-    p.kind === 'cover' ? 'Horde cover card: shows when you hover the horde deck' : p.kind === 'rules' ? 'General rules card: shows under How to Play' : p.kind === 'basic' ? 'Basic land, skipped' : p.kind === 'none' ? 'No match: pick a card or leave it out' : p.kind === 'same' ? 'Same as the original' : `Changed: ${p.changes.join(', ')}`;
+    p.kind === 'cover' ? 'Horde cover card: shows when you hover the horde deck' : p.kind === 'rules' ? 'General rules card: shows under How to Play' : p.kind === 'basic' ? 'Basic land, skipped' : p.kind === 'add' ? 'New: will be added to the deck' : p.kind === 'none' ? 'Not in this deck: pick a card, add it, or leave it out' : p.kind === 'same' ? 'Same as the original' : `Changed: ${p.changes.join(', ')}`;
 
   return (
     <div className="border-b border-line py-2.5" data-testid="pdf-row">
@@ -403,8 +439,9 @@ function Row({ p, scan, cards, hordes, onCover, orig, dupe, open, toggle, onMatc
             <>
               <div className="flex items-center gap-2">
                 <span className="text-mute shrink-0">→</span>
-                <select className="select min-w-0 flex-1" value={p.match ?? ''} onChange={(e) => onMatch(e.target.value || null)} data-testid="pdf-match">
+                <select className="select min-w-0 flex-1" value={p.kind === 'add' ? ADD : p.match ?? ''} onChange={(e) => onMatch(e.target.value || null)} data-testid="pdf-match">
                   <option value="">— none (leave out) —</option>
+                  <option value={ADD}>+ Add to this deck as a new card</option>
                   <optgroup label="Suggested">
                     {p.guesses.map((x) => (
                       <option key={x.key} value={x.key}>
@@ -436,8 +473,8 @@ function Row({ p, scan, cards, hordes, onCover, orig, dupe, open, toggle, onMatc
           )}
         </div>
         <label className="flex items-center gap-1.5 text-[12.5px] col-start-2 sm:col-start-auto justify-self-start sm:justify-self-end cursor-pointer whitespace-nowrap">
-          <input type="checkbox" className="accent-[var(--accent)] w-4 h-4" checked={p.use} disabled={p.kind === 'basic' || (p.kind === 'cover' ? !p.coverDeck : p.kind !== 'rules' && !p.match)} onChange={(e) => onUse(e.target.checked)} data-testid="pdf-use" />
-          {p.kind === 'same' ? 'Use my picture' : p.kind === 'cover' || p.kind === 'rules' ? 'Save' : 'Apply'}
+          <input type="checkbox" className="accent-[var(--accent)] w-4 h-4" checked={p.use} disabled={p.kind === 'basic' || (p.kind === 'cover' ? !p.coverDeck : p.kind !== 'rules' && p.kind !== 'add' && !p.match)} onChange={(e) => onUse(e.target.checked)} data-testid="pdf-use" />
+          {p.kind === 'same' ? 'Use my picture' : p.kind === 'cover' || p.kind === 'rules' ? 'Save' : p.kind === 'add' ? 'Add' : 'Apply'}
         </label>
       </div>
       {open && <Detail p={p} scan={scan} orig={orig} onEdit={onEdit} />}

@@ -808,7 +808,8 @@ export interface Plan {
   guesses: Guess[];
   /** chosen deck card key, or null for none */
   match: string | null;
-  kind: 'edited' | 'same' | 'basic' | 'none' | 'cover' | 'rules';
+  /** add: not in the deck yet; add it as a new card */
+  kind: 'edited' | 'same' | 'basic' | 'none' | 'cover' | 'rules' | 'add';
   /** recognized by its picture (untouched card) */
   picture?: boolean;
   /** for a horde cover: the horde deck it goes on */

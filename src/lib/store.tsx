@@ -53,6 +53,8 @@ interface Store {
   deleteDeck: (id: string) => void;
   duplicateDeck: (id: string) => void;
   moveDeck: (id: string, dir: -1 | 1) => void;
+  /** add cards to a deck (merging with copies already there) */
+  addToDeck: (deckId: string, entries: Entry[]) => void;
   /** change a few fields of a stored card without renaming anything */
   patchCard: (key: string, p: Partial<Card>) => void;
   /** onlyDeck: rename the card in that deck only (others keep the original) */
@@ -364,6 +366,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [mutate],
   );
 
+  const addToDeck = useCallback((deckId: string, entries: Entry[]) => mutate((d) => ({ ...d, decks: d.decks.map((x) => (x.id === deckId ? { ...x, entries: mergeEntries([...x.entries, ...entries]), updatedAt: Date.now() } : x)) })), [mutate]);
   const patchCard = useCallback((key: string, p: Partial<Card>) => mutate((d) => (d.cards[key] ? { ...d, cards: { ...d.cards, [key]: { ...d.cards[key], ...p } } } : d)), [mutate]);
 
   const deleteCard = useCallback(
@@ -501,7 +504,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value: Store = {
     db, ready, stats, scores, fileName: fh?.name ?? null, saveState, cloud, viewer, readOnly, preview, setPreview,
-    createDeck, updateDeckList, patchDeck, deleteDeck, duplicateDeck, moveDeck, upsertCard, patchCard, deleteCard, setOverride, revertCard,
+    createDeck, updateDeckList, patchDeck, deleteDeck, duplicateDeck, moveDeck, upsertCard, patchCard, addToDeck, deleteCard, setOverride, revertCard,
     updateSettings, refreshCards, replaceDB, linkFile, openFile, regrantFile, unlinkFile,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
