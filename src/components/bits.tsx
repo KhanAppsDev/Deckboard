@@ -43,7 +43,7 @@ export function CardFace({ card, width = 250 }: { card: Card; width?: number }) 
       <div className="px-2 py-0.5 text-[11px] font-semibold bg-[#e3d8bb] border-y border-black/20 truncate">{card.typeLine}</div>
       <OracleText text={card.oracle} className="px-2 py-1 text-[10.5px] flex-[1.2] overflow-hidden" />
       <div className="flex justify-between items-center px-2 pb-1 text-[10px]">
-        <span className="opacity-60">{card.isToken ? 'Token' : 'Custom'}</span>
+        <span className="opacity-60">{card.isToken ? 'Token' : card.edited ? 'Edited' : 'Custom'}</span>
         {(card.power != null || card.toughness != null) && (
           <span className="font-bold text-[12px] px-1.5 rounded bg-[#e3d8bb] border border-black/20">
             {card.power}/{card.toughness}
