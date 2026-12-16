@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import type { Card } from '../lib/types';
 import { useStore } from '../lib/store';
 import { cardKeyFor, detectKeywords, splitTypeLine } from '../lib/cardutil';
-import { bestDeck, cardImages, colorChange, swapCost, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
+import { bestDeck, cardImages, cardWords, colorChange, swapCost, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
 import { ManaCost } from './bits';
 
 type Stage = { kind: 'pick' } | { kind: 'working'; msg: string; frac: number } | { kind: 'review' } | { kind: 'error'; msg: string };
@@ -60,6 +60,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
       const found = await extractScans(file, (m, f) => say(m, f * 0.15));
       if (!found.length) throw new Error("Couldn't find any card pictures in this PDF.");
       const g = groupCopies(found);
+      const words = cardWords(Object.values(db.cards));
       const known = new Set<string>();
       for (const c of Object.values(db.cards)) [...c.types, ...c.subtypes, ...c.supertypes].forEach((t) => known.add(t));
       say('Loading the text reader (first time takes a few seconds)', 0.15);
@@ -70,7 +71,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
         for (let i = 0; i < reps.length; i++) {
           if (cancelled.current) return;
           say(`Reading card ${i + 1} of ${reps.length}`, 0.15 + 0.85 * (i / reps.length));
-          rd.set(reps[i], await reader.read(found[reps[i]], known));
+          rd.set(reps[i], await reader.read(found[reps[i]], known, words));
         }
       } finally {
         void reader.close();
@@ -339,11 +340,23 @@ function Row({ p, scan, cards, hordes, onCover, orig, dupe, open, toggle, onMatc
           <img src={scan.thumb} width={56} className="rounded-[4.75%/3.5%] block" alt="" />
         </button>
         <div className="min-w-0">
-          <div className="font-semibold text-[13.5px] truncate" data-testid="pdf-name">
-            {r.name || <span className="text-mute">(no name read)</span>}
-            {p.copies.length > 0 && <span className="text-mute font-normal"> ×{p.copies.length + 1}</span>}
+          <div className="flex items-center gap-1">
+            <input
+              className="font-semibold text-[13.5px] bg-transparent border border-transparent hover:border-line focus:border-[var(--accent)] focus:bg-bg rounded px-1 -mx-1 min-w-0 flex-1 outline-none"
+              value={r.name}
+              placeholder="(no name read: type it)"
+              onChange={(e) => onEdit({ name: e.target.value })}
+              aria-label="Card name"
+              data-testid="pdf-name"
+            />
+            {p.copies.length > 0 && <span className="text-mute text-[12px] shrink-0">×{p.copies.length + 1}</span>}
           </div>
-          <div className="text-mute text-[12px] truncate">{r.typeLine}</div>
+          <input
+            className="text-mute text-[12px] bg-transparent border border-transparent hover:border-line focus:border-[var(--accent)] focus:bg-bg rounded px-1 -mx-1 w-full outline-none"
+            value={r.typeLine}
+            onChange={(e) => onEdit({ typeLine: e.target.value })}
+            aria-label="Type line"
+          />
           <div className="text-[11.5px] mt-0.5" style={{ color: p.kind === 'edited' ? 'var(--accent)' : 'var(--mute)' }}>{status}</div>
         </div>
         <div className="min-w-0 col-start-2 sm:col-start-auto">

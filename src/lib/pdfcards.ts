@@ -197,7 +197,7 @@ export interface Reading {
 }
 
 export interface Reader {
-  read: (scan: Scan, knownTypes: Set<string>) => Promise<Reading>;
+  read: (scan: Scan, knownTypes: Set<string>, knownWords?: Map<string, string>) => Promise<Reading>;
   close: () => Promise<void>;
 }
 
@@ -213,35 +213,27 @@ export async function makeReader(onProgress?: (msg: string) => void): Promise<Re
   };
 
   return {
-    async read(scan, knownTypes) {
+    async read(scan, knownTypes, knownWords) {
       const cv = scan.canvas;
       const W = cv.width;
 
-      // name: words from the left of the title bar until the gap before the mana cost
-      const t = await rec(cv, FRAME.title, '7');
-      const looksWord = (w: string) => /[aeiouyAEIOUY0-9]/.test(w) && /^[A-Za-z0-9,'’!?&.:"“”()-]+$/.test(w) && !/^[a-z]{1,2}$/.test(w);
-      const words = (t.words ?? [])
-        .map((w: any) => ({ ...w, text: w.text.replace(/^[^A-Za-z0-9"“]+|[^A-Za-z0-9!?)'’,:]+$/g, '') }))
-        .filter((w: any) => w.text)
-        .sort((a: any, b: any) => a.bbox.x0 - b.bbox.x0)
-        .reduce((out: any[], w: any) => {
-          // a word split by a misread letter ("S oils") is two pieces almost touching
-          const prev = out.at(-1);
-          if (prev && /^[a-z]/.test(w.text) && /^[A-Z]$/.test(prev.text) && w.bbox.x0 - prev.bbox.x1 < 0.012 * W) (prev.text += w.text), (prev.bbox = { ...prev.bbox, x1: w.bbox.x1 });
-          else out.push(w);
-          return out;
-        }, []);
-      while (words.length > 1 && !looksWord(words[0].text)) words.shift(); // specks of the frame on the left
-      const nameWords: string[] = [];
-      let lastX = -1;
-      for (const w of words) {
-        if (lastX >= 0 && w.bbox.x0 - lastX > 0.035 * W) break; // the gap before the mana cost
-        nameWords.push(w.text);
-        lastX = w.bbox.x1;
+      // name: read the title bar twice (as is, and cleaned up to black-on-white), keep the more confident read,
+      // then fix single misread words against words that appear on real cards
+      await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '', preserve_interword_spaces: '0' });
+      const raw = titleFrom((await worker.recognize(cv, { rectangle: rect(cv, FRAME.title) })).data, W);
+      const clean = titleCanvas(cv);
+      const proc = titleFrom((await worker.recognize(clean.canvas)).data, W * clean.scale);
+      let best = proc.conf > raw.conf + 3 || !raw.name ? proc : raw;
+      // one read cut a letter or word off the other: keep the fuller one
+      const [lr, lp] = [raw.name.toLowerCase(), proc.name.toLowerCase()];
+      if (lr && lp && lr !== lp) {
+        // only when the extra bit is letters joined to a word ("Companionshi" + "p", "oils" ← "Sp"), not stray symbols ("1l", "BE 2d")
+        const extra = (long: string, short: string) => (long.startsWith(short) ? long.slice(short.length) : long.slice(0, long.length - short.length));
+        const ok = (x: string) => /^[a-z'’-]{1,3}$/.test(x);
+        if ((lr.startsWith(lp) || lr.endsWith(lp)) && ok(extra(lr, lp))) best = raw;
+        else if ((lp.startsWith(lr) || lp.endsWith(lr)) && ok(extra(lp, lr))) best = proc;
       }
-      while (nameWords.length > 1 && (!looksWord(nameWords.at(-1)!) || /^(\d{1,2}|[A-Z])$/.test(nameWords.at(-1)!))) nameWords.pop(); // misread mana symbols
-      const name = cleanName(nameWords.join(' ') || t.text);
-
+      const name = fixWords(best.name, knownWords);
       const ty = await rec(cv, FRAME.type, '7');
       const typeLine = cleanType(ty.text, knownTypes);
 
@@ -325,6 +317,117 @@ export function colorChange(r: Reading, c: Card): string[] | 'gold' | null {
 export function swapCost(cost: string, from: string[], to: string[]): string | null {
   if (from.length !== 1 || to.length !== 1) return null;
   return cost.replace(new RegExp(`\\{${from[0]}\\}`, 'g'), `{${to[0]}}`).replace(new RegExp(`${from[0]}/P`, 'g'), `${to[0]}/P`);
+}
+
+/** Pick the card name out of an OCR'd title bar: words from the left until the gap before the mana cost. */
+function titleFrom(t: any, W: number): { name: string; conf: number } {
+  const looksWord = (w: string) => /[aeiouyAEIOUY0-9]/.test(w) && /^[A-Za-z0-9,'’!?&.:"“”()-]+$/.test(w) && !/^[a-z]{1,2}$/.test(w);
+  const words = (t.words ?? [])
+    .map((w: any) => ({ ...w, text: w.text.replace(/^[^A-Za-z0-9"“]+|[^A-Za-z0-9!?)'’,:]+$/g, '') }))
+    .filter((w: any) => w.text)
+    .sort((a: any, b: any) => a.bbox.x0 - b.bbox.x0)
+    .reduce((out: any[], w: any) => {
+      // a word split by a misread letter ("S oils") is two pieces almost touching
+      const prev = out.at(-1);
+      if (prev && /^[a-z]/.test(w.text) && /^[A-Z]$/.test(prev.text) && w.bbox.x0 - prev.bbox.x1 < 0.012 * W) (prev.text += w.text), (prev.bbox = { ...prev.bbox, x1: w.bbox.x1 });
+      else out.push(w);
+      return out;
+    }, []);
+  while (words.length > 1 && !looksWord(words[0].text)) words.shift(); // specks of the frame on the left
+  const kept: any[] = [];
+  let lastX = -1;
+  for (const w of words) {
+    if (lastX >= 0 && w.bbox.x0 - lastX > 0.035 * W) break; // the gap before the mana cost
+    kept.push(w);
+    lastX = w.bbox.x1;
+  }
+  while (kept.length > 1 && (!looksWord(kept.at(-1)!.text) || /^(\d{1,2}|[A-Z])$/.test(kept.at(-1)!.text))) kept.pop(); // misread mana symbols
+  const name = cleanName(kept.map((w) => w.text).join(' '));
+  const conf = kept.length ? kept.reduce((s, w) => s + (w.confidence ?? 0), 0) / kept.length : 0;
+  return { name, conf };
+}
+
+/** The title bar cut out, enlarged, and turned into crisp dark text on white (colored and textured bars read much better). */
+function titleCanvas(cv: HTMLCanvasElement): { canvas: HTMLCanvasElement; scale: number } {
+  const [x0, y0, x1, y1] = FRAME.title;
+  const sw = (x1 - x0) * cv.width, sh = (y1 - y0) * cv.height;
+  const scale = Math.max(1, 120 / sh);
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw * scale);
+  c.height = Math.round(sh * scale);
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(cv, x0 * cv.width, y0 * cv.height, sw, sh, 0, 0, c.width, c.height);
+  const img = g.getImageData(0, 0, c.width, c.height);
+  const d = img.data;
+  const lum = new Uint8Array(d.length / 4);
+  const hist = new Array(256).fill(0);
+  for (let i = 0; i < lum.length; i++) {
+    lum[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+    hist[lum[i]]++;
+  }
+  // Otsu's threshold
+  let sum = 0, sumB = 0, wB = 0, best = 0, th = 128;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+  for (let i = 0; i < 256; i++) {
+    wB += hist[i];
+    if (!wB) continue;
+    const wF = lum.length - wB;
+    if (!wF) break;
+    sumB += i * hist[i];
+    const mB = sumB / wB, mF = (sum - sumB) / wF;
+    const v = wB * wF * (mB - mF) ** 2;
+    if (v > best) (best = v), (th = i);
+  }
+  // text is the minority: if most pixels are dark, the text is light, so flip
+  let dark = 0;
+  for (let i = 0; i < lum.length; i++) if (lum[i] < th) dark++;
+  const flip = dark > lum.length / 2;
+  for (let i = 0; i < lum.length; i++) {
+    const on = flip ? lum[i] >= th : lum[i] < th;
+    const v = on ? 0 : 255;
+    d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+    d[i * 4 + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return { canvas: c, scale };
+}
+
+/**
+ * Fix single misread words ("Gaurdian" → "Guardian") using words that appear in real card names and rules text.
+ * Only snaps when exactly one known word is that close, and leaves made-up names alone otherwise.
+ */
+export function fixWords(name: string, known?: Map<string, string>): string {
+  if (!known || !known.size) return name;
+  return name
+    .split(' ')
+    .map((w) => {
+      const core = w.replace(/[^A-Za-z'’-]/g, '');
+      if (core.length < 4 || known.has(core.toLowerCase())) return w;
+      const lw = core.toLowerCase();
+      const near: string[] = [];
+      for (const k of known.keys()) {
+        if (Math.abs(k.length - lw.length) > 1 || k[0] !== lw[0] && k.slice(-1) !== lw.slice(-1)) continue;
+        if (editDist(lw, k) === 1) near.push(k);
+        if (near.length > 1) break;
+      }
+      if (near.length !== 1) return w;
+      const fixed = known.get(near[0])!;
+      const cased = /^[A-Z]/.test(core) ? fixed[0].toUpperCase() + fixed.slice(1) : fixed;
+      return w.replace(core, cased);
+    })
+    .join(' ');
+}
+
+/** Words that appear on cards you have, for fixWords. */
+export function cardWords(cards: Card[]): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const c of cards)
+    for (const w of (c.name + ' ' + c.typeLine + ' ' + c.oracle).match(/[A-Za-z][A-Za-z'’-]{3,}/g) ?? []) {
+      const k = w.toLowerCase();
+      if (!m.has(k)) m.set(k, w.toLowerCase());
+    }
+  return m;
 }
 
 /** Find the thin flavor-text divider: a long, faint, unbroken horizontal line inside the text box. */
@@ -627,6 +730,9 @@ export function plan(readings: Map<number, Reading>, groups: Map<number, number[
   const byKey = new Map(cards.map((c) => [c.key, c]));
   for (const p of plans) {
     if (p.kind === 'cover' || p.kind === 'rules') continue;
+    // a near miss of the matched card's own name is a misread, not a rename: use the real name
+    const c = byKey.get(p.match ?? '');
+    if (c && p.reading.name !== c.name && similar(p.reading.name, c.name) >= 0.8) p.reading = { ...p.reading, name: c.name };
     settle(p, byKey.get(p.match ?? ''));
     if (confidence(p) < 0.6) p.use = false;
   }
