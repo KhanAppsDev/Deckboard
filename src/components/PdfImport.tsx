@@ -168,7 +168,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
         card = { ...orig, ...pics, isCustom: true, edited: true };
       }
       card.key = cardKeyFor(card);
-      upsertCard(card, orig.key);
+      upsertCard(card, orig.key, target);
       n++;
     }
     const parts = [n ? `${n} card${n === 1 ? '' : 's'} in ${deck?.name ?? 'your deck'}` : '', covers ? `${covers} How to Play card${covers === 1 ? '' : 's'}` : ''].filter(Boolean);

@@ -3,7 +3,7 @@ import type { Axis, DeckKind } from '../lib/types';
 import { AXES } from '../lib/types';
 import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
-import { brainstorm, colorKey, colorName, COLORS, deckListFor, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
+import { brainstorm, buildHorde, colorKey, colorName, COLORS, deckListFor, type Tier, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
 import { ManaCost, CardTile, hoverProps } from './bits';
 import { deckRole } from '../lib/analysis';
 import { ROLE_INFO } from '../lib/roles';
@@ -64,7 +64,7 @@ export function BrainstormView() {
     });
 
   const start = (idea: Idea) =>
-    ui.startDeck({ name: idea.type, kind: idea.kind, list: deckListFor(idea) });
+    ui.startDeck({ name: idea.kind === 'horde' ? `Horde: ${plural(idea.type)}` : idea.type, kind: idea.kind, list: deckListFor(idea) });
 
   return (
     <div className="flex-1 overflow-auto">
@@ -172,9 +172,13 @@ export function BrainstormView() {
         {mode === 'colors' && ideas && (
           <div className="mt-5 grid gap-4">
             {!ideas.length && <p className="text-mute">Nothing new to suggest in these colors. Try another mix.</p>}
-            {ideas.slice(0, shown).map((idea, i) => (
-              <IdeaCard key={idea.type + i} idea={idea} goal={kind === 'player' ? role : tier} onStart={() => start(idea)} />
-            ))}
+            {ideas.slice(0, shown).map((idea, i) =>
+              idea.kit ? (
+                <HordeCard key={idea.type + i} idea={idea} initial={tier} onStart={(built) => start({ ...idea, built })} />
+              ) : (
+                <IdeaCard key={idea.type + i} idea={idea} goal={kind === 'player' ? role : tier} onStart={() => start(idea)} />
+              ),
+            )}
             {ideas.length > shown && (
               <button className="btn justify-self-center" onClick={() => setShown((n) => n + 4)}>
                 More ideas ({ideas.length - shown})
@@ -339,6 +343,64 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
           <span className="text-mute text-[11.5px]">Opens a draft list with {idea.commander ? 'the commander and ' : ''}these cards to trim and fill.</span>
         </div>
         <span className="sr-only">{String(goal)}</span>
+      </div>
+    </div>
+  );
+}
+
+const TIER_COLOR: Record<string, string> = { Easy: 'var(--sup)', Medium: 'var(--def)', Hard: 'var(--accent)', Brutal: 'var(--atk)' };
+
+/** A horde idea: pick a difficulty and the tokens, creatures and spells re-tune to it. */
+function HordeCard({ idea, initial, onStart }: { idea: Idea; initial: Tier; onStart: (b: NonNullable<Idea['built']>) => void }) {
+  const { db } = useStore();
+  const [t, setT] = useState<Tier>(initial);
+  const built = useMemo(() => (t === initial && idea.built ? idea.built : buildHorde(idea.kit!, t, db.settings)), [t, idea, initial, db.settings]);
+  const h = built.horde;
+  const strip = (xs: { card: import('../lib/types').Card; qty: number }[]) => (
+    <div className="flex gap-1.5 overflow-x-auto pb-1 mt-1">
+      {xs.map((x) => (
+        <a key={x.card.key} href={x.card.scryfallUri} target="_blank" rel="noreferrer" {...hoverProps(x.card)} className="shrink-0 relative">
+          <img src={x.card.imageSmall} width={70} className="rounded-[4.75%/3.5%]" alt={x.card.name} loading="lazy" />
+          {x.qty > 1 && <span className="absolute top-0.5 right-0.5 rounded bg-black/80 text-[10.5px] px-1 font-mono">×{x.qty}</span>}
+        </a>
+      ))}
+    </div>
+  );
+  return (
+    <div className="rounded-lg border border-line bg-surface p-4" data-testid="idea">
+      <div className="flex items-baseline gap-2 flex-wrap">
+        <h3 className="font-display text-xl font-semibold">Horde: {plural(idea.type)}</h3>
+        <ManaCost cost={pips(idea.colors)} size={16} />
+        <span className="text-[12px] rounded px-1.5" style={{ color: TIER_COLOR[h.tier], background: `color-mix(in srgb, ${TIER_COLOR[h.tier]} 16%, transparent)` }}>
+          {h.tier} · {h.score.toFixed(2)}
+        </span>
+        <span className="text-mute text-[12px]">avg {h.avgPower.toFixed(1)}/{h.avgToughness.toFixed(1)} · evasive {h.evasivePower.toFixed(2)}</span>
+      </div>
+      <div className="flex gap-1.5 mt-2" role="group" aria-label="Difficulty">
+        {(['Easy', 'Medium', 'Hard', 'Brutal'] as Tier[]).map((x) => (
+          <Chip key={x} on={t === x} onClick={() => setT(x)} color={TIER_COLOR[x]}>{x}</Chip>
+        ))}
+      </div>
+      {h.tier !== t && <p className="text-[12px] mt-1.5" style={{ color: 'var(--accent)' }}>Its tokens can't quite reach {t}; this is as close as it gets.</p>}
+      <ul className="mt-2 text-[12.5px] flex flex-wrap gap-1.5">
+        {idea.why.map((w) => <li key={w} className="rounded bg-raised px-2 py-0.5">{w}</li>)}
+      </ul>
+      <div className="mt-3">
+        <span className="label">60 tokens</span>
+        <div className="text-[13px] mt-0.5">{built.tokens.map((x) => `${x.qty} × ${x.card.power}/${x.card.toughness} ${x.card.name}${x.card.keywords.length ? ' (' + x.card.keywords.join(', ') + ')' : ''}`).join(' · ')}</div>
+        {strip(built.tokens)}
+      </div>
+      <div className="mt-2">
+        <span className="label">{built.creatures.reduce((s, x) => s + x.qty, 0)} creatures</span>
+        {strip(built.creatures)}
+      </div>
+      <div className="mt-2">
+        <span className="label">{built.spells.reduce((s, x) => s + x.qty, 0)} spells · hit everyone, no targets or choices</span>
+        {strip(built.spells)}
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <button className="btn" onClick={() => onStart(built)}>Start this horde</button>
+        <span className="text-mute text-[11.5px]">Opens the 100-card list at {t} to trim and swap.</span>
       </div>
     </div>
   );

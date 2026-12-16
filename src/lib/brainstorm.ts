@@ -138,6 +138,8 @@ export interface Idea {
   cards: Card[];
   shares?: Record<Axis, number>;
   horde?: ReturnType<typeof hordeDifficulty>;
+  kit?: HordeKit;
+  built?: Built;
   fit: number;
   why: string[];
   tweaks: string[];
@@ -248,39 +250,152 @@ export async function brainstorm(
   }
 
   async function hordeIdeas(): Promise<Idea[]> {
-    const tier = goal as string;
+    const tier = goal as Tier;
     say(`Looking through ${colorName(colors)} creatures`);
     const raw = (await search(`t:creature id<=${idq}`, 3, signal)).map(fromScryfall);
     const races = new Map<string, Card[]>();
     for (const c of raw) for (const t of c.subtypes) if (types.has(t) && !CLASSES.has(t) && !TOO_GENERIC.has(t)) races.set(t, [...(races.get(t) ?? []), c]);
-    const list = [...races.entries()].filter(([t, cs]) => cs.length >= 6 && !isTaken(pool, t, colors)).sort((a, b) => b[1].length - a[1].length).slice(0, 14);
+    const list = [...races.entries()].filter(([t, cs]) => cs.length >= 6 && !isTaken(pool, t, colors)).sort((a, b) => b[1].length - a[1].length).slice(0, 10);
     say(`Races with enough cards: ${list.map(([t]) => plural(t)).join(', ')}`);
-    const range = HORDE_TIERS.findIndex((t) => t.label === tier);
-    const lo = range > 0 ? HORDE_TIERS[range - 1].max : 0;
-    const hi = HORDE_TIERS[range]?.max === Infinity ? lo + 3 : HORDE_TIERS[range]?.max ?? lo + 3;
+    say('Gathering spells that hit everyone and need no choices');
+    const general = (await search(`-t:creature -t:land id<=${idq} (o:"all creatures" or o:"each creature" or o:"each player" or o:"each opponent" or o:"creatures you control")`, 2, signal)).map(fromScryfall).filter(noChoices);
     const ideas: Idea[] = [];
     for (const [race, cs] of list) {
-      say(`Sizing up ${plural(race)}`);
-      const { stats } = rolesOf(cs, settings);
-      const h = hordeDifficulty(stats, settings);
-      const mid = (lo + hi) / 2;
-      const fit = 100 - 25 * Math.abs(h.score - mid) + Math.min(20, cs.length) - (h.tier === tier ? 0 : 30);
+      if (signal?.aborted) break;
+      say(`Finding ${race} tokens and ${plural(race)} spells`);
+      const tokens = dedupeTokens((await search(`t:token t:"${race}"`, 1, signal)).map(fromScryfall).filter((c) => c.types.includes('Creature') && c.subtypes.includes(race)));
+      if (!tokens.length) continue; // a horde needs its 60 tokens
+      const themed = (await search(`-t:creature -t:land id<=${idq} (o:"${race}" or o:"${plural(race)}")`, 1, signal)).map(fromScryfall).filter(noChoices);
+      const kit: HordeKit = { race, colors, tokens, creatures: cs, spells: [...themed, ...general.filter((g) => !themed.some((t) => t.name === g.name))] };
+      const built = buildHorde(kit, tier, settings);
       ideas.push({
         type: race,
         colors,
         kind,
         others: [],
-        cards: cs.slice(0, 40),
-        horde: h,
-        fit,
-        why: [`${cs.length} ${colorName(colors)} ${plural(race)} to draw from`, `average ${h.avgPower.toFixed(1)}/${h.avgToughness.toFixed(1)}`, h.evasivePower > 0.3 ? 'lots of evasive power' : 'mostly ground bodies'],
-        tweaks: h.tier !== tier ? [h.score < lo ? `Plays ${h.tier.toLowerCase()}: lean on the bigger ${plural(race)} or add evasion to reach ${tier}.` : `Plays ${h.tier.toLowerCase()}: cut the biggest ${plural(race)} or evasion to bring it to ${tier}.`] : [],
+        cards: [...built.creatures.map((x) => x.card), ...built.spells.map((x) => x.card)],
+        horde: built.horde,
+        kit,
+        built,
+        fit: 100 - 20 * Math.abs(built.horde.score - TIER_TARGET[tier]) + Math.min(15, cs.length) + Math.min(10, themed.length * 2) - (built.horde.tier === tier ? 0 : 40),
+        why: [`${cs.length} ${colorName(colors)} ${plural(race)}`, `${tokens.length} ${race} token${tokens.length === 1 ? '' : 's'} to pick from`, `${themed.length} on-theme spells`],
+        tweaks: built.horde.tier !== tier ? [`Its tokens can't quite reach ${tier}: it plays ${built.horde.tier} at best.`] : [],
       });
     }
     say('Done');
     return ideas.sort((a, b) => b.fit - a.fit);
   }
 }
+
+/* ---------------- horde building ---------------- */
+
+export type Tier = 'Easy' | 'Medium' | 'Hard' | 'Brutal';
+export const TIER_TARGET: Record<Tier, number> = { Easy: 1.75, Medium: 3.75, Hard: 6.3, Brutal: 9 };
+
+export interface HordeKit {
+  race: string;
+  colors: string;
+  tokens: Card[];
+  creatures: Card[];
+  spells: Card[];
+}
+export interface Built {
+  tokens: { card: Card; qty: number }[];
+  creatures: { card: Card; qty: number }[];
+  spells: { card: Card; qty: number }[];
+  horde: ReturnType<typeof hordeDifficulty>;
+}
+
+/** Spells the horde can cast on autopilot: no targets (other than a player), no choices, no X. */
+export function noChoices(c: Card): boolean {
+  const o = c.oracle.toLowerCase().replace(/\([^)]*\)/g, '');
+  if (/\{x\}/i.test(c.manaCost) || c.types.includes('Planeswalker')) return false;
+  if (/\btarget\b(?! (player|opponent))/.test(o)) return false;
+  return !/\bchoose\b|you may|search your library|\bdiscard (a|one|two|that|any)|counter target|\bcopy\b|for each mode|\bvote\b|\bscry\b|look at the top|\bexplores?\b|\bmodal\b/.test(o);
+}
+
+const tokenSig = (c: Card) => `${c.power}/${c.toughness} ${[...c.keywords].sort().join(',')} ${c.oracle.length > 0 ? c.oracle.slice(0, 40) : ''}`;
+function dedupeTokens(ts: Card[]): Card[] {
+  const m = new Map<string, Card>();
+  for (const t of ts) if (t.power != null && !m.has(tokenSig(t))) m.set(tokenSig(t), t);
+  return [...m.values()].slice(0, 12);
+}
+
+const SPLITS: number[][] = [[60], [30, 30], [40, 20], [50, 10], [20, 20, 20], [30, 20, 10], [40, 10, 10]];
+
+function hordeScoreOf(parts: { card: Card; qty: number }[], settings: Settings) {
+  const db: DB = { version: 1, decks: [], cards: {}, overrides: {}, settings };
+  const deck: Deck = { id: 'h', name: 'h', kind: 'horde', entries: [], createdAt: 0, updatedAt: 0 };
+  parts.forEach((p, i) => {
+    const key = p.card.key + '#' + i;
+    db.cards[key] = { ...p.card, key };
+    deck.entries.push({ name: p.card.name, key, qty: p.qty, section: 'main' });
+  });
+  return hordeDifficulty(deckStats(deck, db), settings);
+}
+
+/**
+ * A full horde for a difficulty: 60 tokens in 1-3 kinds plus 40 non-tokens (about 26 creatures, 14 spells).
+ * Tokens set most of the difficulty, so they're chosen last to land on the target.
+ */
+export function buildHorde(kit: HordeKit, tier: Tier, settings: Settings): Built {
+  const target = TIER_TARGET[tier];
+  // creatures: easy hordes lean on the small ones, brutal on the big ones
+  const sized = [...kit.creatures].sort((a, b) => num(a.power) - num(b.power));
+  const pool = tier === 'Easy' ? sized.slice(0, Math.ceil(sized.length * 0.6)) : tier === 'Medium' ? sized : tier === 'Hard' ? sized.slice(Math.floor(sized.length * 0.25)) : sized.slice(Math.floor(sized.length * 0.45));
+  const picks = pool.filter((c) => !c.supertypes.includes('Legendary')).slice(0, 13).concat(pool.filter((c) => c.supertypes.includes('Legendary')).slice(0, 2));
+  const creatures: Built['creatures'] = [];
+  let left = 26;
+  for (const c of picks) {
+    if (left <= 0) break;
+    const q = c.supertypes.includes('Legendary') ? 1 : Math.min(left, picks.length >= 13 ? 2 : 4);
+    creatures.push({ card: c, qty: q });
+    left -= q;
+  }
+  for (let i = 0; left > 0 && creatures.length; i++) {
+    const x = creatures[i % creatures.length];
+    if (!x.card.supertypes.includes('Legendary') && x.qty < 4) (x.qty++, left--);
+    if (i > 200) break;
+  }
+  const spellCards = kit.spells.slice(0, 14);
+  const spells: Built['spells'] = spellCards.map((c) => ({ card: c, qty: 1 }));
+  let sl = 40 - creatures.reduce((s, x) => s + x.qty, 0) - spells.length;
+  for (let i = 0; sl > 0 && spells.length && i < 100; i++) {
+    const x = spells[i % spells.length];
+    if (x.qty < 4) (x.qty++, sl--);
+  }
+  // tokens: try 1-3 kinds and the usual splits; closest to the target wins, fewer kinds break ties
+  const ts = kit.tokens;
+  let best: { tokens: Built['tokens']; horde: Built['horde']; d: number } | null = null;
+  const combos: Card[][] = [];
+  for (let i = 0; i < ts.length; i++) {
+    combos.push([ts[i]]);
+    for (let j = i + 1; j < ts.length; j++) {
+      combos.push([ts[i], ts[j]]);
+      for (let k = j + 1; k < ts.length; k++) combos.push([ts[i], ts[j], ts[k]]);
+    }
+  }
+  const base = [...creatures, ...spells];
+  for (const combo of combos.slice(0, 400)) {
+    for (const split of SPLITS.filter((s) => s.length === combo.length)) {
+      for (const perm of perms(split)) {
+        const tokens = combo.map((card, i) => ({ card, qty: perm[i] }));
+        const horde = hordeScoreOf([...tokens, ...base], settings);
+        const d = Math.abs(horde.score - target) + (horde.tier === tier ? 0 : 5) + 0.15 * (combo.length - 1);
+        if (!best || d < best.d) best = { tokens, horde, d };
+      }
+    }
+  }
+  return { tokens: best?.tokens ?? [], creatures, spells, horde: best?.horde ?? hordeScoreOf(base, settings) };
+}
+
+function perms(a: number[]): number[][] {
+  if (a.length <= 1) return [a];
+  const out = new Map<string, number[]>();
+  a.forEach((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).forEach((p) => out.set([x, ...p].join(','), [x, ...p])));
+  return [...out.values()];
+}
+const num = (v?: string) => (v && /^\d+$/.test(v) ? parseInt(v) : 0);
 
 export const roleWord = (a: Axis) => ({ atk: 'DPS', sup: 'Support', ctl: 'CC', def: 'Tank' })[a];
 
@@ -311,6 +426,11 @@ function tweaksFor(cmd: Card, theme: string, colors: string, role: Axis, close: 
 }
 
 export function deckListFor(idea: Idea): string {
+  if (idea.built) {
+    const b = idea.built;
+    const line = (x: { card: Card; qty: number }) => `${x.qty} ${x.card.name}${x.card.set && x.card.cn ? ` (${x.card.set.toUpperCase()}) ${x.card.cn}` : ''}`;
+    return [...b.tokens.map(line), ...b.creatures.map(line), ...b.spells.map(line)].join('\n');
+  }
   const lines: string[] = [];
   if (idea.commander) lines.push('Commander', `1 ${idea.commander.name}`, '', 'Deck');
   for (const c of idea.cards.slice(0, idea.kind === 'player' ? 30 : 40)) lines.push(`1 ${c.name}`);

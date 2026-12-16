@@ -53,7 +53,8 @@ interface Store {
   deleteDeck: (id: string) => void;
   duplicateDeck: (id: string) => void;
   moveDeck: (id: string, dir: -1 | 1) => void;
-  upsertCard: (c: Card, renameFrom?: string) => void;
+  /** onlyDeck: rename the card in that deck only (others keep the original) */
+  upsertCard: (c: Card, renameFrom?: string, onlyDeck?: string) => void;
   deleteCard: (key: string) => void;
   setOverride: (key: string, ov: TagOverride) => void;
   revertCard: (key: string) => Promise<void>;
@@ -346,13 +347,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const upsertCard = useCallback(
-    (c: Card, renameFrom?: string) =>
+    (c: Card, renameFrom?: string, onlyDeck?: string) =>
       mutate((d) => {
         const cards = { ...d.cards, [c.key]: { ...c, updatedAt: Date.now() } };
         let decks = d.decks;
         if (renameFrom && renameFrom !== c.key) {
-          delete cards[renameFrom];
-          decks = d.decks.map((x) => (x.entries.some((e) => e.key === renameFrom) ? { ...x, entries: mergeEntries(x.entries.map((e) => (e.key === renameFrom ? { ...e, key: c.key, name: c.name } : e))) } : x));
+          const inScope = (x: Deck) => !onlyDeck || x.id === onlyDeck;
+          decks = d.decks.map((x) => (inScope(x) && x.entries.some((e) => e.key === renameFrom) ? { ...x, entries: mergeEntries(x.entries.map((e) => (e.key === renameFrom ? { ...e, key: c.key, name: c.name, set: undefined, cn: undefined } : e))) } : x));
+          // keep the original if another deck still uses it
+          if (!decks.some((x) => x.entries.some((e) => e.key === renameFrom))) delete cards[renameFrom];
         }
         return { ...d, cards, decks };
       }),
