@@ -61,7 +61,7 @@ export function poolOf(db: DB): Taken[] {
     const from = d.kind === 'player' && cmd.length ? cmd : d.entries.map((e) => db.cards[e.key]).filter((c) => c && !c.types.includes('Land'));
     const cs = new Set<string>();
     from.forEach((c) => (c.colorIdentity ?? c.colors ?? []).forEach((x) => cs.add(x)));
-    return { type: singular(d.name.replace(/\s*\(.*\)$/, '').trim()).toLowerCase(), colors: colorKey(cs), deck: d.name, kind: d.kind };
+    return { type: singular(d.name.replace(/^horde\s*:\s*/i, '').replace(/\s*\(.*\)$/, '').trim()).toLowerCase(), colors: colorKey(cs), deck: d.name, kind: d.kind };
   });
 }
 export const isTaken = (pool: Taken[], type: string, colors: string) => pool.some((p) => p.type === singular(type).toLowerCase() && p.colors === colors);
