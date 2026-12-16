@@ -3,8 +3,16 @@ export const AXES: Axis[] = ['atk', 'sup', 'ctl', 'def'];
 export const AXIS_LABEL: Record<Axis, string> = {
   atk: 'DPS',
   sup: 'Support',
-  ctl: 'Control',
+  ctl: 'CC',
   def: 'Tank',
+};
+
+/** Spelled out, for hover text. */
+export const AXIS_FULL: Record<Axis, string> = {
+  atk: 'DPS: damage dealer',
+  sup: 'Support: helps the whole table',
+  ctl: 'CC: crowd control',
+  def: 'Tank: soaks the hits',
 };
 
 export interface Card {

@@ -237,7 +237,7 @@ export async function makeReader(onProgress?: (msg: string) => void): Promise<Re
         nameWords.push(w.text);
         lastX = w.bbox.x1;
       }
-      while (nameWords.length > 1 && (!looksWord(nameWords.at(-1)!) || /^\d{1,2}$/.test(nameWords.at(-1)!))) nameWords.pop(); // misread mana symbols
+      while (nameWords.length > 1 && (!looksWord(nameWords.at(-1)!) || /^(\d{1,2}|[A-Z])$/.test(nameWords.at(-1)!))) nameWords.pop(); // misread mana symbols
       const name = cleanName(nameWords.join(' ') || t.text);
 
       const ty = await rec(cv, FRAME.type, '7');

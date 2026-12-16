@@ -12,6 +12,7 @@ import { CustomCardEditor } from './components/CustomCardEditor';
 import { PdfImport } from './components/PdfImport';
 import { BrainstormView } from './components/Brainstorm';
 import { HowToPlay } from './components/HowToPlay';
+import { RoleGuide } from './components/RoleGuide';
 import { CardDrawer, DeckDrawer } from './components/Drawers';
 import { AnalysisView, CardsView, CompareView } from './components/Views';
 import { SettingsDialog } from './components/Settings';
@@ -70,6 +71,7 @@ export default function App() {
   const [custom, setCustom] = useState<{ open: boolean; card: Partial<Card> | null; renameFrom?: string }>({ open: false, card: null });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [roles, setRoles] = useState<{ open: boolean; a: 'atk' | 'sup' | 'ctl' | 'def' }>({ open: false, a: 'atk' });
   const [pdf, setPdf] = useState<{ open: boolean; deckId: string | null }>({ open: false, deckId: null });
   const [cmdOpen, setCmdOpen] = useState(false);
 
@@ -82,6 +84,7 @@ export default function App() {
     setTab,
     openSettings: () => setSettingsOpen(true),
     openCommand: () => setCmdOpen(true),
+    openRoles: (a = 'atk') => { setDeckOpen(null); setRoles({ open: true, a }); },
     startDeck: (p) => { setTab('board'); setEditor({ open: true, id: null, kind: p.kind, prefill: p }); },
     importPdf: (deckId = null) => { setDeckOpen(null); setCardOpen(null); setPdf({ open: true, deckId }); },
   };
@@ -145,7 +148,7 @@ export default function App() {
               <ViewerBadge />
             ) : (
               <>
-                <button className={'hidden lg:inline text-[11.5px] ' + (saveState === 'needs-permission' ? 'text-accent' : 'text-mute')} onClick={() => (saveState === 'needs-permission' ? store.regrantFile() : setSettingsOpen(true))}>
+                <button className={'hidden xl:inline whitespace-nowrap text-[11.5px] ' + (saveState === 'needs-permission' ? 'text-accent' : 'text-mute')} onClick={() => (saveState === 'needs-permission' ? store.regrantFile() : setSettingsOpen(true))}>
                   {saveLabel}
                 </button>
                 <SyncButton />
@@ -155,6 +158,7 @@ export default function App() {
                 </button>
               </>
             )}
+            <button className="btn hidden md:inline-flex" onClick={() => ui.openRoles()} title="What DPS, Support, CC and Tank mean, with example cards">Roles</button>
             <button className="btn" onClick={() => setCmdOpen(true)} aria-label="Search">
               <span className="hidden sm:inline">Search</span>
               <span className="sm:hidden">⌕</span>
@@ -238,6 +242,7 @@ export default function App() {
       <DeckEditor open={editor.open} deckId={editor.id} kind={editor.kind} prefill={editor.prefill} onClose={() => setEditor((e) => ({ ...e, open: false, prefill: null }))} />
       <CustomCardEditor open={custom.open} initial={custom.card} renameFrom={custom.renameFrom} onClose={() => setCustom((c) => ({ ...c, open: false }))} />
       <PdfImport open={pdf.open} deckId={pdf.deckId} onClose={() => setPdf((x) => ({ ...x, open: false }))} />
+      <RoleGuide open={roles.open} initial={roles.a} onClose={() => setRoles((r) => ({ ...r, open: false }))} />
       <HowToPlay open={rulesOpen} onClose={() => setRulesOpen(false)} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} />

@@ -1,10 +1,10 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
 import type { Axis } from '../lib/types';
-import { AXES, AXIS_LABEL } from '../lib/types';
+import { AXES, AXIS_FULL, AXIS_LABEL } from '../lib/types';
 import { AXIS_BASELINE, BODY_W, POWER_W, TAG_BY_ID, TOUGH_W, type DeckStats } from '../lib/analysis';
 
 export const AXIS_COLOR: Record<Axis, string> = { atk: 'var(--atk)', sup: 'var(--sup)', ctl: 'var(--ctl)', def: 'var(--def)' };
-const SHORT: Record<Axis, string> = { atk: 'DPS', sup: 'SUP', ctl: 'CTL', def: 'TNK' };
+const SHORT: Record<Axis, string> = { atk: 'DPS', sup: 'SUP', ctl: 'CC', def: 'TNK' };
 
 const STAT_LABEL: Record<string, string> = {
   __power: `Creature power (×${POWER_W} each)`,
@@ -31,7 +31,7 @@ export function AxisExplain({ st, a, share, limit = 6 }: { st: DeckStats; a: Axi
   return (
     <div className="text-[12px] leading-snug">
       <div className="font-semibold" style={{ color: AXIS_COLOR[a] }}>
-        {AXIS_LABEL[a]} {share} <span className="text-mute font-normal">of this deck's 100 points</span>
+        {AXIS_FULL[a].split(':')[0]} {share} <span className="text-mute font-normal">of this deck's 100 points{a === 'ctl' ? ' · crowd control' : ''}</span>
       </div>
       {rows.length ? (
         <table className="w-full mt-1.5 tabular">

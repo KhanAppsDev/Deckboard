@@ -32,6 +32,11 @@ export const BLOCK_WEIGHTS: Record<string, number> = {
   flying: 1, menace: 1, shadow: 1, fear: 1, intimidate: 1, skulk: 1, horsemanship: 1,
   trample: 1, 'double strike': 1, deathtouch: 0.75, 'first strike': 0.5,
 };
+/** Taps many creatures at once (Sleep, Icy Blast, an overloaded Blustersquall). */
+export function massTap(c: Card, o: string): boolean {
+  return /tap (all|each)( other)? ((non\w+|untapped) )*creatures|tap (up to (two|three|four|five|x)|any number of|x) target creatures/.test(o) || (c.keywords.includes('overload') && /tap target creature/.test(o));
+}
+
 export function blockFactor(c: Card): number {
   let f = selfUnblockable(c) ? 1 : 0;
   for (const [k, w] of Object.entries(BLOCK_WEIGHTS)) if (kw(c, k)) f += w;
@@ -76,21 +81,22 @@ export const TAGS: TagDef[] = [
   {
     id: 'wipe', axis: 'ctl', label: 'Mass removal', weight: 4,
     test: (c, o) =>
-      c.keywords.includes('overload') ||
-      /(destroy|exile|return|tap) (all|each)( other)? (non\w+ )?(creatures?|nonland permanents|permanents)|(all|each)( other)? creatures?[^.]{0,40} gets? -\d|creatures (your opponents control|you don't control|enchanted player controls|target (player|opponent) controls|that player controls) gets? -\d|damage to (each|all)( other)? creatures?|damage to each (opponent and each )?creature|and each other creature|overload|radiance|divided as you choose|each opponent sacrifices|(destroy|exile|tap|return|damage to|sacrifices?) (up to (two|three|four|five|x)|any number of) target creatures|(up to (two|three|four|five|x)|any number of) target creatures[^.]*(get -|can't block|can't attack|deals? damage)/.test(o),
+      (c.keywords.includes('overload') && /destroy|exile|return|damage|gets? -\d/.test(o)) ||
+      /(destroy|exile|return) (all|each)( other)? ((non\w+|tapped|untapped|attacking|blocking|other) )*(creatures?|nonland permanents|permanents)|(all|each)( other)? creatures?[^.]{0,40} gets? -\d|creatures (your opponents control|you don't control|enchanted player controls|target (player|opponent) controls|that player controls) gets? -\d|damage to (each|all)( other)? creatures?|damage to each (opponent and each )?creature|and each other creature|radiance|divided as you choose|each opponent sacrifices|(destroy|exile|return|damage to|sacrifices?) (up to (two|three|four|five|x)|any number of) target creatures|(up to (two|three|four|five|x)|any number of) target creatures[^.]*(get -|can't block|can't attack|deals? damage)/.test(o),
   },
   { id: 'removal', axis: 'ctl', label: 'Targeted removal', weight: 1.5, test: (_c, o) => /(destroy|exile) target (creature|permanent|nonland|artifact|enchantment|attacking|tapped|nontoken)|damage to (any target|target creature)|target creature [^.]*gets -\d|fights? (target|another|up to)|put target creature on (top|the bottom)|enchanted (creature|permanent)[^.]*(gets -\d|loses all|can't block|can't attack|base power and toughness 0)/.test(o) },
   { id: 'engine', axis: 'ctl', label: 'Repeatable removal', weight: 2, test: (_c, o) => /(\{t\}|whenever)[^.]*(deals? \d+ damage to (any target|target creature|each creature)|gets? -\d+\/-\d+|destroy target creature)/.test(o) || /whenever[^.]*creatures your opponents control get -/.test(o) },
   { id: 'edict', axis: 'ctl', label: 'Edict / sacrifice', weight: 1, test: (_c, o) => /(target|each) (player|opponent) sacrifices/.test(o) },
   { id: 'bounce', axis: 'ctl', label: 'Bounce', weight: 0.75, test: (_c, o) => /return (target|up to|all|each) [^.]*to (its|their) owner'?s'? hand/.test(o) },
-  { id: 'tapdown', axis: 'ctl', label: 'Tap / freeze', weight: 0.75, test: (_c, o) => /tap (target|up to|all)|doesn't untap|don't untap/.test(o) },
+  { id: 'tapdown', axis: 'ctl', label: 'Tap / freeze', weight: 0.75, test: (c, o) => !massTap(c, o) && /tap (target|up to|all)|doesn't untap|don't untap/.test(o) },
   { id: 'steal', axis: 'ctl', label: 'Steal', weight: 1.5, test: (_c, o) => /gain control of/.test(o) },
   { id: 'counter', axis: 'ctl', label: 'Counterspell', weight: 0.5, test: (_c, o) => /counter target/.test(o) },
 
   // Supporting: helping the other players
   { id: 'team', axis: 'sup', label: 'Helps teammates', weight: 2, test: (_c, o) => /(each player|target player|each other player|another target player|teammate|each of your opponents and you|you and target)[^.]*(draws?|gains?|adds?|untaps?|creates?|searches|puts?|returns?|may )/.test(o) },
   { id: 'lifegain', axis: 'sup', label: 'Healing', weight: 1, test: (c, o) => kw(c, 'lifelink') || /gains? (\d+|x|that much) life|gain life/.test(o) },
-  { id: 'fog', axis: 'sup', label: 'Fog', weight: 1.5, test: (_c, o) => /prevent all (combat )?damage/.test(o) },
+  // tapping the whole horde stops its attack for a turn: that's a fog, not removal
+  { id: 'fog', axis: 'sup', label: 'Fog / tap them all', weight: 1.5, test: (c, o) => /prevent all (combat )?damage/.test(o) || massTap(c, o) },
   { id: 'protect-other', axis: 'sup', label: 'Protects others', weight: 1, test: (_c, o) => /target (creature|permanent)[^.]* (gains?|gets|have) [^.]*(hexproof|indestructible|protection|shroud)/.test(o) },
   { id: 'ramp', axis: 'sup', label: 'Ramp', weight: 1, test: (c, o) => !c.types.includes('Land') && (/add \{|add one mana|add (two|three|x) mana|treasure token/.test(o) || /search your library for [^.]*land/.test(o)) },
   { id: 'draw', axis: 'sup', label: 'Card draw', weight: 1, test: (_c, o) => /draws? (a|an|one|two|three|four|x|that many) cards?/.test(o) },
@@ -354,9 +360,9 @@ export function upgradeSettings<T extends Partial<Settings>>(st: T): T {
 }
 
 /** Bump when the role tags change, so saved weights reset to the new defaults. */
-export const TAG_MODEL = 3;
+export const TAG_MODEL = 4;
 
-export const ROLE_NAME: Record<Axis, string> = { atk: 'DPS', sup: 'Support', ctl: 'Control', def: 'Tank' };
+export const ROLE_NAME: Record<Axis, string> = { atk: 'DPS', sup: 'Support', ctl: 'CC', def: 'Tank' };
 
 /** A player deck's role from its four scores; two roles when they're close. */
 export function deckRole(sc: Record<Axis, number>): { primary: Axis; secondary?: Axis; label: string } {

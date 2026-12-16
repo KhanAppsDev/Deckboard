@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { Card, DeckKind } from './types';
+import type { Axis, Card, DeckKind } from './types';
 
 export interface UI {
   openDeck: (id: string) => void;
@@ -11,6 +11,7 @@ export interface UI {
   openSettings: () => void;
   openCommand: () => void;
   importPdf: (deckId?: string | null) => void;
+  openRoles: (a?: Axis) => void;
   startDeck: (p: { name: string; kind: DeckKind; list: string }) => void;
 }
 export type Tab = 'board' | 'analysis' | 'cards' | 'compare' | 'brainstorm';

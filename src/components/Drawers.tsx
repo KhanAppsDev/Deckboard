@@ -4,7 +4,7 @@ import type { Axis } from '../lib/types';
 import { AXES, AXIS_LABEL } from '../lib/types';
 import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
-import { TAGS, autoTags, cardAxisScore, cardTags } from '../lib/analysis';
+import { TAGS, autoTags, cardAxisScore, cardTags, deckRole } from '../lib/analysis';
 import { CurveChart, HordeMeter, MiniRadar } from './charts';
 import { CoverSection } from './HowToPlay';
 import { AxisExplain, RoleScores } from './RoleScores';
@@ -30,7 +30,7 @@ const AXIS_COLOR: Record<Axis, string> = { atk: 'var(--atk)', sup: 'var(--sup)',
 
 export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose: () => void }) {
   const { db, stats, scores, patchDeck, readOnly } = useStore();
-  const { editDeckList, openCard, importPdf } = useUI();
+  const { editDeckList, openCard, importPdf, openRoles } = useUI();
   const deck = db.decks.find((d) => d.id === deckId);
   const st = deck ? stats.get(deck.id) : undefined;
   const sc = deck ? scores.get(deck.id) : undefined;
@@ -48,7 +48,7 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
           <div className="flex items-start justify-between gap-3">
             <div>
               <Drawer.Title className="font-display text-2xl font-semibold leading-tight">{deck.name}</Drawer.Title>
-              {deck.kind === 'player' && <div className="mt-1"><RoleBadge sc={sc} big /></div>}
+              {deck.kind === 'player' && <div className="mt-1 flex items-center gap-2"><RoleBadge sc={sc} big /><button className="text-[11.5px] text-mute underline decoration-dotted" onClick={() => openRoles(deckRole(sc).primary)}>What's this?</button></div>}
               <Drawer.Description className="text-mute text-[12px] mt-0.5">
                 {deck.kind === 'horde' ? 'Horde' : 'Player'} deck · {st.total} cards · avg mana value {st.avgMv.toFixed(2)}
               </Drawer.Description>

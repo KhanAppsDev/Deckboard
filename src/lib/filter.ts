@@ -88,7 +88,7 @@ function term(t: string): Pred | null {
         p = (c) => c.keywords.some((k) => k.includes(val)) || c.oracle.toLowerCase().includes(val);
         break;
       case 'tag': case 'role':
-        p = (_c, tags) => tags.includes(val) || tags.some((id) => TAG_BY_ID[id]?.axis === val);
+        p = (_c, tags) => { const ax = ({ dps: 'atk', support: 'sup', cc: 'ctl', control: 'ctl', tank: 'def' } as Record<string, string>)[val] ?? val; return tags.includes(val) || tags.some((id) => TAG_BY_ID[id]?.axis === ax); };
         break;
       case 'is':
         p = (c, tags) => {

@@ -1,12 +1,12 @@
 import { Bar, BarChart, CartesianGrid, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts';
 import NumberFlow from '@number-flow/react';
 import type { Axis } from '../lib/types';
-import { AXES, AXIS_LABEL } from '../lib/types';
+import { AXES, AXIS_FULL, AXIS_LABEL } from '../lib/types';
 import type { DeckStats } from '../lib/analysis';
 import { HORDE_SCALE_MAX, HORDE_TIERS } from '../lib/analysis';
 
 const AXIS_COLOR: Record<Axis, string> = { atk: 'var(--atk)', sup: 'var(--sup)', ctl: 'var(--ctl)', def: 'var(--def)' };
-const SHORT: Record<Axis, string> = { atk: 'ATK', sup: 'SUP', ctl: 'CTL', def: 'DEF' };
+const SHORT: Record<Axis, string> = { atk: 'ATK', sup: 'SUP', ctl: 'CC', def: 'DEF' };
 
 /** Tiny radar drawn by hand (crisp at small sizes, no layout cost). */
 export function MiniRadar({ s: s0, size = 92, color = 'var(--accent)', fit }: { s: Record<Axis, number>; size?: number; color?: string; fit?: boolean }) {
@@ -48,7 +48,7 @@ export function AxisBars({ s, big }: { s: Record<Axis, number>; big?: boolean })
     <div className={big ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-1 gap-[3px]'}>
       {AXES.map((a) => (
         <div key={a} className="flex items-center gap-2">
-          <span className={(big ? 'w-24 text-[12px]' : 'w-7 text-[10px] font-mono') + ' text-mute'}>{big ? AXIS_LABEL[a] : SHORT[a]}</span>
+          <span title={AXIS_FULL[a]} className={(big ? 'w-24 text-[12px]' : 'w-7 text-[10px] font-mono') + ' text-mute'}>{big ? AXIS_LABEL[a] : SHORT[a]}</span>
           <div className={'flex-1 rounded-sm bg-bg overflow-hidden ' + (big ? 'h-2.5' : 'h-1.5')}>
             <div className="h-full rounded-sm transition-[width] duration-500" style={{ width: `${s[a]}%`, background: AXIS_COLOR[a] }} />
           </div>

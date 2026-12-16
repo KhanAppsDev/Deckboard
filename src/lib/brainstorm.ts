@@ -282,7 +282,7 @@ export async function brainstorm(
   }
 }
 
-export const roleWord = (a: Axis) => ({ atk: 'DPS', sup: 'Support', ctl: 'Control', def: 'Tank' })[a];
+export const roleWord = (a: Axis) => ({ atk: 'DPS', sup: 'Support', ctl: 'CC', def: 'Tank' })[a];
 
 function topReasons(stats: ReturnType<typeof deckStats>, role: Axis, n: number): string[] {
   const c = stats.contrib[role] ?? {};

@@ -6,33 +6,12 @@ import { useUI } from '../lib/ui';
 import { brainstorm, colorKey, colorName, COLORS, deckListFor, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
 import { ManaCost, CardTile, hoverProps } from './bits';
 import { deckRole } from '../lib/analysis';
+import { ROLE_INFO } from '../lib/roles';
+import { AXIS_FULL } from '../lib/types';
 
 const ROLES: Axis[] = ['atk', 'sup', 'ctl', 'def'];
 const TIERS = ['Easy', 'Medium', 'Hard', 'Brutal'] as const;
 const AXIS_COLOR: Record<Axis, string> = { atk: 'var(--atk)', sup: 'var(--sup)', ctl: 'var(--ctl)', def: 'var(--def)' };
-const ROLE_INFO: Record<Axis, { line: string; traits: string[]; shape: string }> = {
-  atk: {
-    line: 'Ends the horde fast. Damage is the plan.',
-    traits: ['Attackers with real power, often evasive (flying, menace, trample)', 'Pump, anthems, equipment, double strike, extra combats', 'Burn and life loss aimed at the horde', 'Tokens with 3+ power count here, not as chump blockers'],
-    shape: 'Fewer but better creatures; the spells push damage through.',
-  },
-  sup: {
-    line: 'Keeps the whole table going.',
-    traits: ['Card draw and ramp that also help teammates', 'Healing, fogs, protection for other players’ creatures', 'Recursion and tutors'],
-    shape: 'Needs the fewest creatures: most of the work is instants, sorceries and enchantments.',
-  },
-  ctl: {
-    line: 'Stops the horde before it hits.',
-    traits: ['Tap / freeze effects and stun counters', 'Targeted and repeatable removal, board wipes', 'Bounce, steal, counterspells, edicts'],
-    shape: 'Creature-light; instants and sorceries carry the deck.',
-  },
-  def: {
-    line: 'Soaks the hits so the table survives.',
-    traits: ['High-toughness blockers, walls, reach, vigilance', 'Team protection (indestructible, hexproof) and punishing attackers', 'Lots of small tokens to chump block'],
-    shape: 'Creature-heavy: bodies on the board are the plan.',
-  },
-};
-
 const pips = (k: string) => (k ? k.split('').map((c) => `{${c}}`).join('') : '{C}');
 
 export function BrainstormView() {
@@ -136,7 +115,7 @@ export function BrainstormView() {
             <Row label={kind === 'player' ? 'Role' : 'Difficulty'}>
               {kind === 'player'
                 ? ROLES.map((r) => (
-                    <Chip key={r} on={role === r} onClick={() => setRole(r)} color={AXIS_COLOR[r]}>
+                    <Chip key={r} on={role === r} onClick={() => setRole(r)} color={AXIS_COLOR[r]} title={AXIS_FULL[r]}>
                       {roleWord(r)}
                     </Chip>
                   ))
@@ -148,11 +127,12 @@ export function BrainstormView() {
             </Row>
             {kind === 'player' && (
               <div className="rounded-md border p-3 text-[12.5px]" style={{ borderColor: AXIS_COLOR[role], background: `color-mix(in srgb, ${AXIS_COLOR[role]} 8%, transparent)` }} data-testid="role-blurb">
-                <b style={{ color: AXIS_COLOR[role] }}>{roleWord(role)}</b> · {ROLE_INFO[role].line}
+                <b style={{ color: AXIS_COLOR[role] }} title={AXIS_FULL[role]}>{roleWord(role)}</b>{role === 'ctl' ? ' (crowd control)' : ''} · {ROLE_INFO[role].line}
                 <ul className="list-disc pl-5 mt-1.5 space-y-0.5">
                   {ROLE_INFO[role].traits.map((t) => <li key={t}>{t}</li>)}
                 </ul>
                 <p className="mt-1.5 text-mute">{ROLE_INFO[role].shape}{yours(role).length ? ` Yours: ${yours(role).join(', ')}.` : ''}</p>
+                <button className="mt-1.5 underline decoration-dotted" style={{ color: AXIS_COLOR[role] }} onClick={() => ui.openRoles(role)}>See example cards →</button>
               </div>
             )}
             <div className="flex items-center gap-3 flex-wrap">
@@ -238,9 +218,10 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function Chip({ on, onClick, color, children }: { on: boolean; onClick: () => void; color?: string; children: React.ReactNode }) {
+function Chip({ on, onClick, color, title, children }: { on: boolean; onClick: () => void; color?: string; title?: string; children: React.ReactNode }) {
   return (
     <button
+      title={title}
       onClick={onClick}
       className="h-8 px-3 rounded border text-[13px]"
       style={{ borderColor: on ? color ?? 'var(--accent)' : 'var(--line)', background: on ? `color-mix(in srgb, ${color ?? 'var(--accent)'} 22%, transparent)` : 'transparent', color: on ? 'var(--ink)' : 'var(--mute)' }}
