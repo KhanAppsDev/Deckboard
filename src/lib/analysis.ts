@@ -15,7 +15,27 @@ export interface TagDef {
 const EVASION = ['flying', 'menace', 'trample', 'shadow', 'fear', 'intimidate', 'skulk', 'horsemanship'];
 const isCreature = (c: Card) => c.types.includes('Creature');
 const kw = (c: Card, k: string) => c.keywords.includes(k) || new RegExp(`(^|\\n|, )${k}(\\b|$)`, 'i').test(c.oracle);
-export const hasEvasion = (c: Card) => EVASION.some((k) => kw(c, k)) || /can't be blocked/i.test(c.oracle);
+/** "can't be blocked" about the creature itself — not a token it makes ("…create a Fish with 'This creature can't be blocked.'") or other creatures. */
+export function selfUnblockable(c: Card): boolean {
+  const o = (c.oracle || '').replace(/"[^"]*"|“[^”]*”/g, '');
+  return o.split(/[.\n]/).some((sent) => /can't be blocked(?! except)/i.test(sent) && !/create|target|creatures you control|each other|other creatures/i.test(sent));
+}
+export const hasEvasion = (c: Card) => EVASION.some((k) => kw(c, k)) || selfUnblockable(c);
+
+/**
+ * How badly this creature punishes your blocks (0 = blocks it fine, up to 1.5).
+ * Hard to block: flying, menace, unblockable… · Through chump blocks: trample ·
+ * Wins the fight: deathtouch, first/double strike.
+ */
+export const BLOCK_WEIGHTS: Record<string, number> = {
+  flying: 1, menace: 1, shadow: 1, fear: 1, intimidate: 1, skulk: 1, horsemanship: 1,
+  trample: 1, 'double strike': 1, deathtouch: 0.75, 'first strike': 0.5,
+};
+export function blockFactor(c: Card): number {
+  let f = selfUnblockable(c) ? 1 : 0;
+  for (const [k, w] of Object.entries(BLOCK_WEIGHTS)) if (kw(c, k)) f += w;
+  return Math.min(1.5, f);
+}
 
 export const TAGS: TagDef[] = [
   // Attacking
@@ -138,8 +158,10 @@ export interface DeckStats {
   raw: Record<Axis, number>; // per 10 nonland cards
   evasive: number;
   evasionShare: number;
+  /** power on creatures that punish blocks, averaged over all creatures (weighted by blockFactor) */
+  evasivePower: number;
   evasionBreakdown: Record<string, number>;
-  horde?: { avgPower: number; evasionShare: number; score: number; tier: string };
+  horde?: { avgPower: number; avgToughness: number; evasivePower: number; evasionShare: number; score: number; tier: string };
 }
 
 export const CURVE_BUCKETS = ['0', '1', '2', '3', '4', '5', '6', '7+'];
@@ -150,9 +172,9 @@ export function deckStats(deck: Deck, db: DB, opts: { includeSide?: boolean } = 
     artifacts: 0, enchantments: 0, planeswalkers: 0, tokens: 0, unknown: 0, avgMv: 0, avgPower: 0, avgToughness: 0,
     curve: CURVE_BUCKETS.map((mv) => ({ mv, creature: 0, noncreature: 0 })),
     colors: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 },
-    tagCounts: {}, raw: { atk: 0, sup: 0, ctl: 0, def: 0 }, evasive: 0, evasionShare: 0, evasionBreakdown: {},
+    tagCounts: {}, raw: { atk: 0, sup: 0, ctl: 0, def: 0 }, evasive: 0, evasionShare: 0, evasivePower: 0, evasionBreakdown: {},
   };
-  let mvSum = 0, pSum = 0, pN = 0, tSum = 0, tN = 0;
+  let mvSum = 0, pSum = 0, pN = 0, tSum = 0, tN = 0, evPw = 0;
   const weights = db.settings.tagWeights;
   for (const e of deck.entries) {
     if (e.section === 'side' && !opts.includeSide) continue;
@@ -180,10 +202,13 @@ export function deckStats(deck: Deck, db: DB, opts: { includeSide?: boolean } = 
       if (!kw(c, 'defender') && (Number.isNaN(p) || p > 0 || (c.power ?? '').includes('*'))) st.attackers += q;
       if (Number.isFinite(p)) { pSum += p * q; pN += q; }
       if (Number.isFinite(t)) { tSum += t * q; tN += q; }
+      const bf = blockFactor(c);
+      if (bf > 0 && Number.isFinite(p)) evPw += Math.max(0, p) * bf * q;
+      for (const k of ['deathtouch', 'first strike', 'double strike']) if (kw(c, k)) st.evasionBreakdown[k] = (st.evasionBreakdown[k] ?? 0) + q;
       if (hasEvasion(c)) {
         st.evasive += q;
         for (const k of EVASION) if (kw(c, k)) st.evasionBreakdown[k] = (st.evasionBreakdown[k] ?? 0) + q;
-        if (/can't be blocked/i.test(c.oracle)) st.evasionBreakdown['unblockable'] = (st.evasionBreakdown['unblockable'] ?? 0) + q;
+        if (selfUnblockable(c)) st.evasionBreakdown['unblockable'] = (st.evasionBreakdown['unblockable'] ?? 0) + q;
       }
     } else if (['Artifact', 'Enchantment', 'Planeswalker', 'Battle'].some((t) => c.types.includes(t))) {
       st.noncreaturePerms += q;
@@ -205,6 +230,7 @@ export function deckStats(deck: Deck, db: DB, opts: { includeSide?: boolean } = 
   st.avgPower = pN ? pSum / pN : 0;
   st.avgToughness = tN ? tSum / tN : 0;
   st.evasionShare = st.creatures ? st.evasive / st.creatures : 0;
+  st.evasivePower = st.creatures ? evPw / st.creatures : 0;
   const per = st.nonland ? 10 / st.nonland : 0;
   for (const a of AXES) st.raw[a] *= per;
   if (deck.kind === 'horde') st.horde = hordeDifficulty(st, db.settings);
@@ -213,15 +239,22 @@ export function deckStats(deck: Deck, db: DB, opts: { includeSide?: boolean } = 
 
 export const HORDE_TIERS = [
   { max: 2.5, label: 'Easy' },
-  { max: 3.5, label: 'Medium' },
-  { max: 4.5, label: 'Hard' },
+  { max: 5, label: 'Medium' },
+  { max: 7.75, label: 'Hard' },
   { max: Infinity, label: 'Brutal' },
 ];
+export const HORDE_SCALE_MAX = 10;
 
+/**
+ * Difficulty = average power + toughness weight × average toughness
+ *            + evasion weight × (power on creatures that punish blocks, per creature).
+ * Size makes a horde hard to kill; evasion/trample/deathtouch decide how much
+ * damage gets past your blockers.
+ */
 export function hordeDifficulty(st: DeckStats, s: Settings) {
-  const score = st.avgPower * (1 + s.hordeEvasionWeight * st.evasionShare);
+  const score = st.avgPower + s.hordeToughnessWeight * st.avgToughness + s.hordeEvasionWeight * st.evasivePower;
   const tier = HORDE_TIERS.find((t) => score < t.max)!.label;
-  return { avgPower: st.avgPower, evasionShare: st.evasionShare, score, tier };
+  return { avgPower: st.avgPower, avgToughness: st.avgToughness, evasivePower: st.evasivePower, evasionShare: st.evasionShare, score, tier };
 }
 
 /** Absolute scale: raw value per 10 nonland cards mapped so ~12 points ≈ 100. */
@@ -247,4 +280,10 @@ export function scaledScores(stats: Map<string, DeckStats>, decks: Deck[], setti
     out.set(d.id, r);
   }
   return out;
+}
+
+/** Settings saved before the current difficulty formula get its default weights. */
+export function upgradeSettings<T extends Partial<Settings>>(st: T): T {
+  if ((st.hordeModel ?? 1) >= 2) return st;
+  return { ...st, hordeModel: 2, hordeEvasionWeight: 5, hordeToughnessWeight: 0.25 };
 }

@@ -13,7 +13,9 @@ const FH_KEY = 'deckboard:filehandle';
 
 export const defaultSettings = (): Settings => ({
   tagWeights: defaultTagWeights(),
-  hordeEvasionWeight: 1,
+  hordeModel: 2,
+  hordeEvasionWeight: 5,
+  hordeToughnessWeight: 0.25,
   hordeExtraKeywords: [],
   scoreScale: 'relative',
   hoverSize: 260,
@@ -71,11 +73,13 @@ function migrate(raw: any): DB {
   const decks = Array.isArray(raw.decks)
     ? raw.decks.map((d: any) => cleanDeckNotes(d))
     : base.decks;
+  const rs = raw.settings ?? {};
+  const hordeReset = (rs.hordeModel ?? 1) < 2 ? { hordeModel: 2, hordeEvasionWeight: 5, hordeToughnessWeight: 0.25 } : {};
   return {
     ...base,
     ...raw,
     decks,
-    settings: { ...base.settings, ...(raw.settings ?? {}), tagWeights: { ...base.settings.tagWeights, ...(raw.settings?.tagWeights ?? {}) } },
+    settings: { ...base.settings, ...(raw.settings ?? {}), ...hordeReset, tagWeights: { ...base.settings.tagWeights, ...(raw.settings?.tagWeights ?? {}) } },
   };
 }
 

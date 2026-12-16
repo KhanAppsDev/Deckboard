@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { firebaseConfig } from './firebaseConfig';
 import type { Card, DB, Deck } from './types';
 import { cleanDeckNotes } from './cardutil';
+import { upgradeSettings } from './analysis';
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -73,7 +74,7 @@ function mergeDB(local: DB, rDecks: (Deck & { order: number })[], rCards: Card[]
     decks: [...decks.values()],
     cards,
     overrides: { ...local.overrides, ...(rMeta?.overrides ?? {}) },
-    settings: rMeta?.settings ? { ...local.settings, ...rMeta.settings, tagWeights: { ...local.settings.tagWeights, ...(rMeta.settings.tagWeights ?? {}) } } : local.settings,
+    settings: rMeta?.settings ? { ...local.settings, ...upgradeSettings(rMeta.settings), tagWeights: { ...local.settings.tagWeights, ...(rMeta.settings.tagWeights ?? {}) } } : local.settings,
   };
 }
 
@@ -185,7 +186,7 @@ export function useCloudSync(db: DB, setDb: (fn: (d: DB) => DB) => void, ready: 
             if (s === r.meta) return;
             r.meta = s;
             const m = snap.data();
-            setDb((cur) => ({ ...cur, overrides: m.overrides ?? cur.overrides, settings: { ...cur.settings, ...(m.settings ?? {}) } }));
+            setDb((cur) => ({ ...cur, overrides: m.overrides ?? cur.overrides, settings: { ...cur.settings, ...upgradeSettings(m.settings ?? {}) } }));
           },
           () => setStatus('error'),
         ),

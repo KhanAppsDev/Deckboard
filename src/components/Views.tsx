@@ -43,7 +43,8 @@ export function AnalysisView({ decks }: { decks: Deck[] }) {
       : [
           { key: 'diff', label: 'Difficulty', get: (_d, s) => s.horde?.score ?? 0, fmt: f2 },
           { key: 'avgPow', label: 'Avg power', get: (_d, s) => s.avgPower, fmt: f2 },
-          { key: 'evShare', label: 'Evasive %', get: (_d, s) => Math.round(s.evasionShare * 100) },
+          { key: 'avgTou', label: 'Avg toughness', get: (_d, s) => s.avgToughness, fmt: f2 },
+          { key: 'evPow', label: 'Evasive power', get: (_d, s) => s.evasivePower, fmt: f2, title: 'Power on creatures that get past blockers, per creature' },
           { key: 'creatures', label: 'Creatures', get: (_d, s) => s.creatures },
           { key: 'tokens', label: 'Tokens', get: (_d, s) => s.tokens },
           { key: 'evasive', label: 'Evasive', get: (_d, s) => s.evasive },

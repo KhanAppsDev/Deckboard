@@ -84,7 +84,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const shown = db.decks.filter((d) => !d.hidden && (scope === 'all' || d.kind === scope));
+  // player decks keep your order; horde decks line up easiest → most brutal
+  const visible = db.decks.filter((d) => !d.hidden && (scope === 'all' || d.kind === scope));
+  const hordeScore = (id: string) => store.stats.get(id)?.horde?.score ?? 0;
+  const shown = [...visible.filter((d) => d.kind === 'player'), ...visible.filter((d) => d.kind === 'horde').sort((a, b) => hordeScore(a.id) - hordeScore(b.id))];
   const saveLabel = saveState === 'needs-permission' ? 'Click to allow saving' : saveState === 'saving' ? 'Saving…' : fileName ? `Saved to ${fileName}` : 'Saved in browser';
 
   const filterBox = (

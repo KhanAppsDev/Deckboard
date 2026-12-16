@@ -3,7 +3,7 @@ import NumberFlow from '@number-flow/react';
 import type { Axis } from '../lib/types';
 import { AXES, AXIS_LABEL } from '../lib/types';
 import type { DeckStats } from '../lib/analysis';
-import { HORDE_TIERS } from '../lib/analysis';
+import { HORDE_SCALE_MAX, HORDE_TIERS } from '../lib/analysis';
 
 const AXIS_COLOR: Record<Axis, string> = { atk: 'var(--atk)', sup: 'var(--sup)', ctl: 'var(--ctl)', def: 'var(--def)' };
 const SHORT: Record<Axis, string> = { atk: 'ATK', sup: 'SUP', ctl: 'CTL', def: 'DEF' };
@@ -112,7 +112,7 @@ export function OverlayRadar({ series, height = 380 }: { series: { name: string;
 
 export function HordeMeter({ st, compact }: { st: DeckStats; compact?: boolean }) {
   const h = st.horde!;
-  const pct = Math.min(100, (h.score / 6) * 100);
+  const pct = Math.min(100, (h.score / HORDE_SCALE_MAX) * 100);
   const tierColor = { Easy: 'var(--sup)', Medium: 'var(--def)', Hard: 'var(--accent)', Brutal: 'var(--atk)' }[h.tier] ?? 'var(--accent)';
   return (
     <div className="w-full">
@@ -127,16 +127,19 @@ export function HordeMeter({ st, compact }: { st: DeckStats; compact?: boolean }
       <div className="relative h-1.5 rounded-sm bg-bg mt-1 overflow-hidden">
         <div className="absolute inset-y-0 left-0 rounded-sm transition-[width] duration-500" style={{ width: `${pct}%`, background: tierColor }} />
         {HORDE_TIERS.slice(0, 3).map((t) => (
-          <div key={t.label} className="absolute inset-y-0 w-px bg-surface" style={{ left: `${(t.max / 6) * 100}%` }} />
+          <div key={t.label} className="absolute inset-y-0 w-px bg-surface" style={{ left: `${(t.max / HORDE_SCALE_MAX) * 100}%` }} />
         ))}
       </div>
       {!compact && (
-        <div className="mt-1.5 grid grid-cols-2 gap-x-2 text-[11px] text-mute">
-          <span>
-            Avg power <b className="text-ink font-mono">{h.avgPower.toFixed(2)}</b>
+        <div className="mt-1.5 grid grid-cols-3 gap-x-2 text-[11px] text-mute">
+          <span title="Average creature power">
+            Pow <b className="text-ink font-mono">{h.avgPower.toFixed(1)}</b>
           </span>
-          <span>
-            Evasive <b className="text-ink font-mono">{Math.round(h.evasionShare * 100)}%</b>
+          <span title="Average creature toughness">
+            Tou <b className="text-ink font-mono">{h.avgToughness.toFixed(1)}</b>
+          </span>
+          <span title="Power on creatures that are hard to block or punish blocks (flying, menace, trample, deathtouch, first strike…), per creature">
+            Evasive <b className="text-ink font-mono">{h.evasivePower.toFixed(2)}</b>
           </span>
         </div>
       )}

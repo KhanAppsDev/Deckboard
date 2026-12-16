@@ -69,8 +69,10 @@ export interface TagOverride {
 
 export interface Settings {
   tagWeights: Record<string, number>;
+  hordeModel?: number; // bumped when the difficulty formula changes, to reset its weights
   hordeEvasionWeight: number;
-  hordeExtraKeywords: string[]; // counted as evasion-ish for difficulty
+  hordeToughnessWeight: number;
+  hordeExtraKeywords: string[];
   scoreScale: 'relative' | 'absolute';
   hoverSize: number;
 }

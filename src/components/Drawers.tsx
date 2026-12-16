@@ -60,7 +60,9 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
               <div className="label mb-2">Horde difficulty</div>
               <HordeMeter st={st} />
               <p className="text-[11.5px] text-mute mt-3">
-                Score = average creature power × (1 + {db.settings.hordeEvasionWeight} × share of evasive creatures). Tiers: under 2.5 Easy, 3.5 Medium, 4.5 Hard, above Brutal.
+                Difficulty = average power ({st.horde!.avgPower.toFixed(2)}) + {db.settings.hordeToughnessWeight} × average toughness ({st.horde!.avgToughness.toFixed(2)}) + {db.settings.hordeEvasionWeight} × evasive power ({st.horde!.evasivePower.toFixed(2)}).
+                Evasive power is the power on creatures that get past your blockers — flying, menace, can't be blocked, trample, double strike count fully; deathtouch ¾; first strike ½ — averaged over all creatures.
+                Tiers: under 2.5 Easy · under 5 Medium · under 7.75 Hard · Brutal above.
               </p>
               {Object.keys(st.evasionBreakdown).length > 0 && (
                 <div className="flex flex-wrap gap-1.5 mt-3">

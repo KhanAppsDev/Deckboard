@@ -177,8 +177,7 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
                 ['Edit decklist', () => editDeckList(deck.id)],
                 ['Rename', () => { const n = prompt('Deck name', deck.name); if (n) patchDeck(deck.id, { name: n }); }],
                 [isHorde ? 'Mark as player deck' : 'Mark as horde deck', () => patchDeck(deck.id, { kind: isHorde ? 'player' : 'horde' })],
-                ['Move left', () => moveDeck(deck.id, -1)],
-                ['Move right', () => moveDeck(deck.id, 1)],
+                ...(isHorde ? [] : [['Move left', () => moveDeck(deck.id, -1)], ['Move right', () => moveDeck(deck.id, 1)]]),
                 ['Duplicate', () => duplicateDeck(deck.id)],
                 ['Hide from board', () => patchDeck(deck.id, { hidden: true })],
               ].map(([l, fn]) => (

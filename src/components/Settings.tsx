@@ -85,9 +85,19 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
               <p className="text-[11.5px] text-mute mt-1.5">Relative: your best deck on each axis is 100. Absolute: a fixed scale, so scores don't move when other decks change.</p>
             </div>
             <div>
-              <h3 className="label mb-2">Horde evasion weight</h3>
-              <input type="number" step={0.25} min={0} className="input w-24 font-mono" value={db.settings.hordeEvasionWeight} onChange={(e) => updateSettings({ hordeEvasionWeight: parseFloat(e.target.value) || 0 })} />
-              <p className="text-[11.5px] text-mute mt-1.5">Difficulty = avg power × (1 + weight × evasive share). At 1, an all-flying horde counts double.</p>
+              <h3 className="label mb-2">Horde difficulty weights</h3>
+              <div className="flex gap-3">
+                <label className="flex flex-col gap-1 text-[11.5px] text-mute">
+                  Evasive power
+                  <input type="number" step={0.5} min={0} className="input w-20 font-mono" value={db.settings.hordeEvasionWeight} onChange={(e) => updateSettings({ hordeEvasionWeight: parseFloat(e.target.value) || 0 })} />
+                </label>
+                <label className="flex flex-col gap-1 text-[11.5px] text-mute">
+                  Toughness
+                  <input type="number" step={0.05} min={0} className="input w-20 font-mono" value={db.settings.hordeToughnessWeight} onChange={(e) => updateSettings({ hordeToughnessWeight: parseFloat(e.target.value) || 0 })} />
+                </label>
+                <button className="btn self-end" onClick={() => updateSettings({ hordeEvasionWeight: 5, hordeToughnessWeight: 0.25 })}>Reset</button>
+              </div>
+              <p className="text-[11.5px] text-mute mt-1.5">Difficulty = avg power + toughness weight × avg toughness + evasive weight × evasive power. Tiers: under 2.5 Easy, under 5 Medium, under 7.75 Hard, above Brutal.</p>
             </div>
             <div>
               <h3 className="label mb-2">Hover preview size</h3>
