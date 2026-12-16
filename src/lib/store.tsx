@@ -490,7 +490,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [db]);
   const scores = useMemo(() => scaledScores(stats, db.decks, db.settings), [stats, db.decks, db.settings]);
   // handy for checking the model from the browser console
-  (window as unknown as { __deckboard: unknown }).__deckboard = { db, stats, scores };
+  (window as unknown as { __deckboard: unknown }).__deckboard = { db, stats, scores, patchDeck: readOnly ? undefined : (id: string, p: Partial<Deck>) => mutate((d) => ({ ...d, decks: d.decks.map((x) => (x.id === id ? { ...x, ...p, updatedAt: Date.now() } : x)) })) };
 
   const value: Store = {
     db, ready, stats, scores, fileName: fh?.name ?? null, saveState, cloud, viewer, readOnly, preview, setPreview,

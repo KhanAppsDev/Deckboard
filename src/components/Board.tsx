@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import * as DM from '@radix-ui/react-dropdown-menu';
 import type { Card, DB, Deck, GroupBy, OrderBy, ViewMode } from '../lib/types';
 import { useStore } from '../lib/store';
@@ -32,9 +32,24 @@ interface BoardProps {
   hideNonMatch: boolean;
 }
 
-export function Board({ decks, view, group, order, pred, hideNonMatch }: BoardProps) {
+function useMedia(q: string) {
+  const [m, setM] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const on = () => setM(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [q]);
+  return m;
+}
+
+export function Board(props: BoardProps) {
+  const { decks, view, group, order, pred, hideNonMatch } = props;
   const { editDeckList } = useUI();
   const { readOnly } = useStore();
+  // phones: no sideways scrolling — pick a deck from a list, then page through them
+  const phone = useMedia('(max-width: 767px), (max-height: 520px) and (orientation: landscape)');
+  if (phone && decks.length) return <PhoneBoard {...props} />;
   if (!decks.length && readOnly) {
     return <div className="flex-1 grid place-items-center text-mute">No decks shared yet.</div>;
   }
@@ -71,7 +86,7 @@ export function Board({ decks, view, group, order, pred, hideNonMatch }: BoardPr
 
 const colWidth = (v: ViewMode) => (v === 'visual' ? 262 : v === 'stacks' ? 236 : 252);
 
-const DeckColumn = memo(function DeckColumn({ deck, view, group, order, pred, hideNonMatch }: { deck: Deck; view: ViewMode; group: GroupBy; order: OrderBy; pred: Pred; hideNonMatch: boolean }) {
+const DeckColumn = memo(function DeckColumn({ deck, view, group, order, pred, hideNonMatch, fill }: { deck: Deck; view: ViewMode; group: GroupBy; order: OrderBy; pred: Pred; hideNonMatch: boolean; fill?: boolean }) {
   const { db, stats, scores, readOnly } = useStore();
   const { openCard, editCustom } = useUI();
   const st = stats.get(deck.id)!;
@@ -87,9 +102,9 @@ const DeckColumn = memo(function DeckColumn({ deck, view, group, order, pred, hi
   return (
     <section
       className="shrink-0 snap-start rounded-md border border-line bg-surface flex flex-col max-h-full overflow-hidden"
-      style={{ width: `min(${colWidth(view)}px, calc(100vw - 44px))`, ...(deck.kind === 'horde' ? deckTint(st) : {}) }}
+      style={{ ...(fill ? { flex: '1 1 0', minWidth: 0, height: '100%' } : { width: `min(${colWidth(view)}px, calc(100vw - 44px))` }), ...deckBackground(deck, db, st) }}
     >
-      <DeckHeader deck={deck} st={st} sc={sc} matchCount={matchCount} view={view} />
+      <DeckHeader deck={deck} st={st} sc={sc} matchCount={matchCount} view={view} compact={fill} />
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-1.5 pb-2">
         {groups.map((g) => (
           <div key={g.key} className="mt-2">
@@ -161,7 +176,7 @@ function CardRow({ r, dim, onClick }: { r: Row; dim: boolean; onClick: () => voi
   );
 }
 
-function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckStats; sc: Record<'atk' | 'sup' | 'ctl' | 'def', number>; matchCount: number | null; view: ViewMode }) {
+function DeckHeader({ deck, st, sc, matchCount, view, compact }: { deck: Deck; st: DeckStats; sc: Record<'atk' | 'sup' | 'ctl' | 'def', number>; matchCount: number | null; view: ViewMode; compact?: boolean }) {
   const { openDeck, editDeckList } = useUI();
   const { patchDeck, deleteDeck, duplicateDeck, moveDeck, readOnly } = useStore();
   const isHorde = deck.kind === 'horde';
@@ -170,14 +185,18 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
       <div className="flex items-start gap-1">
         <button className="flex-1 min-w-0 text-left" onClick={() => openDeck(deck.id)} title="Open deck analysis">
           <h3 className="font-display text-[16px] font-semibold leading-tight truncate hover:text-accent">{deck.name}</h3>
-          <div className="flex items-center gap-x-1.5 flex-wrap mt-0.5 text-[11px] text-mute whitespace-nowrap">
-            <span className={'uppercase tracking-[0.08em] text-[9.5px] font-semibold px-1 rounded-sm ' + (isHorde ? 'bg-atk/15 text-atk' : 'bg-ctl/15 text-ctl')} style={{ background: isHorde ? 'color-mix(in srgb, var(--atk) 16%, transparent)' : 'color-mix(in srgb, var(--ctl) 16%, transparent)' }}>
-              {isHorde ? 'Horde' : 'Player'}
-            </span>
-            <span className="font-mono">{st.total} cards</span>
-            {st.unknown > 0 && <span className="text-atk">· {st.unknown} unknown</span>}
-            {!isHorde && st.nonland > 0 && <RoleBadge sc={sc} />}
-            {matchCount != null && <span className="text-accent font-mono">· {matchCount} match</span>}
+          {/* one line for every deck: [role or HORDE] · N cards · extras */}
+          <div className="flex items-center gap-x-1.5 mt-0.5 text-[11px] text-mute whitespace-nowrap overflow-hidden">
+            {isHorde || st.nonland === 0 ? (
+              <span className={'uppercase tracking-[0.08em] text-[9.5px] font-semibold px-1 rounded-sm shrink-0 ' + (isHorde ? 'text-atk' : 'text-ctl')} style={{ background: isHorde ? 'color-mix(in srgb, var(--atk) 16%, transparent)' : 'color-mix(in srgb, var(--ctl) 16%, transparent)' }}>
+                {isHorde ? 'Horde' : 'Player'}
+              </span>
+            ) : (
+              <RoleBadge sc={sc} />
+            )}
+            <span className="font-mono shrink-0">{st.total} cards</span>
+            {st.unknown > 0 && <span className="text-atk truncate">· {st.unknown} unknown</span>}
+            {matchCount != null && <span className="text-accent font-mono truncate">· {matchCount} match</span>}
           </div>
         </button>
         {!readOnly && <DM.Root>
@@ -216,7 +235,7 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
           <HordeMeter st={st} />
         ) : (
           <div className="flex items-center gap-2">
-            <MiniRadar s={sc} size={76} fit />
+            {!compact && <MiniRadar s={sc} size={76} fit />}
             <div className="flex-1 min-w-0">
               <RoleScores s={sc} st={st} />
             </div>
@@ -224,6 +243,7 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
         )}
       </div>
 
+      {!compact && <>
       <div className="grid grid-cols-5 gap-1 mt-2 text-center">
         {(isHorde
           ? [['Crt', st.creatures, 'Creatures'], ['Tok', st.tokens, 'Tokens'], ['Eva', st.evasive, 'Evasive creatures'], ['Pwr', st.avgPower.toFixed(1), 'Average creature power'], ['NC', st.nonland - st.creatures, 'Non-creature spells']]
@@ -244,6 +264,7 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
           </div>
         )}
       </div>
+      </>}
     </header>
   );
 }
@@ -271,10 +292,110 @@ export function RoleBadge({ sc, big }: { sc: Record<'atk' | 'sup' | 'ctl' | 'def
   return (
     <span
       title="Role, from the deck's highest score"
-      className={'uppercase tracking-[0.08em] font-semibold rounded-sm ' + (big ? 'text-[11px] px-1.5 py-0.5' : 'text-[9.5px] px-1')}
+      className={'uppercase tracking-[0.08em] font-semibold rounded-sm whitespace-nowrap shrink-0 ' + (big ? 'text-[11px] px-1.5 py-0.5' : 'text-[9.5px] px-1')}
       style={{ color: ROLE_COLOR[r.primary], background: `color-mix(in srgb, ${ROLE_COLOR[r.primary]} 16%, transparent)` }}
     >
       {r.label}
     </span>
   );
+}
+
+/* ---------------- deck colors ---------------- */
+
+const TINT: Record<string, string> = { W: 'var(--tW)', U: 'var(--tU)', B: 'var(--tB)', R: 'var(--tR)', G: 'var(--tG)' };
+const mixT = (c: string, pct: number) => `color-mix(in srgb, ${c} ${pct}%, var(--surface))`;
+
+/** Player decks: the commander's color identity as a gradient (5 colors = gold, colorless = artifact gray). Horde decks: their main mana colors. */
+export function deckBackground(deck: Deck, db: DB, st: DeckStats): React.CSSProperties {
+  if (deck.kind === 'player') {
+    const commanders = deck.entries.filter((e) => e.section === 'commander').map((e) => db.cards[e.key]).filter(Boolean);
+    if (commanders.length) {
+      const ci = new Set<string>();
+      for (const c of commanders) for (const x of c.colorIdentity?.length ? c.colorIdentity : c.colors) ci.add(x);
+      const cols = ['W', 'U', 'B', 'R', 'G'].filter((x) => ci.has(x));
+      if (cols.length === 0) return { background: `linear-gradient(180deg, ${mixT('var(--tC)', 22)}, ${mixT('var(--tC)', 10)})`, borderColor: mixT('var(--tC)', 40) };
+      if (cols.length === 5) return { background: `linear-gradient(160deg, ${mixT('var(--tGold)', 24)}, ${mixT('var(--tGold)', 10)})`, borderColor: mixT('var(--tGold)', 45) };
+      if (cols.length === 1) return { background: `linear-gradient(180deg, ${mixT(TINT[cols[0]], 18)}, ${mixT(TINT[cols[0]], 8)})`, borderColor: mixT(TINT[cols[0]], 38) };
+      const stops = cols.map((c, i) => `${mixT(TINT[c], 18)} ${Math.round((i / (cols.length - 1)) * 100)}%`).join(', ');
+      return { background: `linear-gradient(160deg, ${stops})`, borderColor: mixT(TINT[cols[0]], 38) };
+    }
+  }
+  return deckTint(st);
+}
+
+/* ---------------- phone layout ---------------- */
+
+function PhoneBoard({ decks, view, group, order, pred, hideNonMatch }: BoardProps) {
+  const { db, stats, readOnly } = useStore();
+  const { editDeckList } = useUI();
+  const landscape = useMedia('(orientation: landscape)');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const idx = decks.findIndex((d) => d.id === openId);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+
+  if (idx < 0) {
+    return (
+      <div className="flex-1 min-h-0 overflow-y-auto p-3">
+        <p className="text-mute text-[12px] mb-2">Tap a deck to open it.</p>
+        <div className={'grid gap-3 ' + (landscape ? 'grid-cols-2' : 'grid-cols-1')}>
+          {decks.map((d) => {
+            const st = stats.get(d.id)!;
+            return (
+              <section key={d.id} className="rounded-md border border-line bg-surface overflow-hidden" style={deckBackground(d, db, st)}>
+                <DeckSummary deck={d} />
+                <button className="w-full h-10 border-t border-line text-[13px] font-semibold flex items-center justify-center gap-2 bg-black/20 active:bg-black/30" onClick={() => setOpenId(d.id)}>
+                  Open deck · {st.total} cards <span aria-hidden>›</span>
+                </button>
+              </section>
+            );
+          })}
+        </div>
+        {!readOnly && (
+          <div className="grid grid-cols-2 gap-2 mt-3">
+            <button className="btn justify-center" onClick={() => editDeckList(null, 'player')}>+ Player deck</button>
+            <button className="btn justify-center" onClick={() => editDeckList(null, 'horde')}>+ Horde deck</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const shown = landscape ? decks.slice(idx, idx + 2) : [decks[idx]];
+  const go = (dir: number) => {
+    const n = (idx + dir + decks.length) % decks.length;
+    setOpenId(decks[n].id);
+  };
+  return (
+    <div
+      className="flex-1 min-h-0 flex flex-col"
+      onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+      onTouchEnd={(e) => {
+        const t = touch.current;
+        touch.current = null;
+        if (!t) return;
+        const dx = e.changedTouches[0].clientX - t.x, dy = e.changedTouches[0].clientY - t.y;
+        if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+      }}
+    >
+      <div className="flex items-center gap-2 px-3 h-11 border-b border-line bg-surface shrink-0">
+        <button className="btn px-2" onClick={() => setOpenId(null)} aria-label="All decks">‹ Decks</button>
+        <span className="flex-1 text-center text-[12px] text-mute font-mono">{idx + 1} / {decks.length}</span>
+        <button className="btn px-3" onClick={() => go(-1)} aria-label="Previous deck">‹</button>
+        <button className="btn px-3" onClick={() => go(1)} aria-label="Next deck">›</button>
+      </div>
+      <div className="flex-1 min-h-0 flex gap-2 p-2">
+        {shown.map((d) => (
+          <DeckColumn key={d.id} deck={d} view={view} group={view === 'curve' ? 'mv' : group} order={order} pred={pred} hideNonMatch={hideNonMatch} fill />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Deck header used as a tile in the phone list. */
+function DeckSummary({ deck }: { deck: Deck }) {
+  const { stats, scores } = useStore();
+  const st = stats.get(deck.id)!;
+  const sc = scores.get(deck.id) ?? { atk: 0, sup: 0, ctl: 0, def: 0 };
+  return <DeckHeader deck={deck} st={st} sc={sc} matchCount={null} view="list" />;
 }

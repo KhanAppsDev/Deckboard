@@ -339,5 +339,5 @@ export function deckRole(sc: Record<Axis, number>): { primary: Axis; secondary?:
   const sorted = (Object.keys(sc) as Axis[]).sort((a, b) => sc[b] - sc[a]);
   const [a, b] = sorted;
   const close = sc[a] - sc[b] <= 8;
-  return { primary: a, secondary: close ? b : undefined, label: close ? `${ROLE_NAME[a]} / ${ROLE_NAME[b]}` : ROLE_NAME[a] };
+  return { primary: a, secondary: close ? b : undefined, label: close ? `${ROLE_NAME[a]}/${ROLE_NAME[b]}` : ROLE_NAME[a] };
 }

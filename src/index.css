@@ -35,6 +35,8 @@
   --tB: #8a4fc4;
   --tR: #e0452c;
   --tG: #3faa58;
+  --tC: #9aa3ad;   /* colorless: artifact gray */
+  --tGold: #e8a33d; /* five colors: Arena's orange-gold */
 }
 
 html, body, #root { height: 100%; }
