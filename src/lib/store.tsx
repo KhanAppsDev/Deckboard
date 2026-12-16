@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { get, set } from 'idb-keyval';
 import { toast } from 'sonner';
 import type { Card, DB, Deck, DeckKind, Entry, Settings, TagOverride } from './types';
-import { TAG_MODEL, defaultTagWeights, deckStats, scaledScores, upgradeSettings, type DeckStats } from './analysis';
+import { TAG_MODEL, cardTags, defaultTagWeights, deckStats, scaledScores, upgradeSettings, type DeckStats } from './analysis';
 import { mergeEntries, parseDecklist } from './parse';
 import { lookupCards, lookupNames, type LookupRequest } from './scryfall';
 import { useCloudSync, watchPublicBoard, type Cloud, type ViewerState } from './cloud';
@@ -493,7 +493,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [db]);
   const scores = useMemo(() => scaledScores(stats, db.decks, db.settings), [stats, db.decks, db.settings]);
   // handy for checking the model from the browser console
-  (window as unknown as { __deckboard: unknown }).__deckboard = { db, stats, scores, patchDeck: readOnly ? undefined : (id: string, p: Partial<Deck>) => mutate((d) => ({ ...d, decks: d.decks.map((x) => (x.id === id ? { ...x, ...p, updatedAt: Date.now() } : x)) })) };
+  (window as unknown as { __deckboard: unknown }).__deckboard = { db, stats, scores, tags: (key: string) => (db.cards[key] ? cardTags(db.cards[key], db.overrides[key]) : []), patchDeck: readOnly ? undefined : (id: string, p: Partial<Deck>) => mutate((d) => ({ ...d, decks: d.decks.map((x) => (x.id === id ? { ...x, ...p, updatedAt: Date.now() } : x)) })) };
 
   const value: Store = {
     db, ready, stats, scores, fileName: fh?.name ?? null, saveState, cloud, viewer, readOnly, preview, setPreview,
