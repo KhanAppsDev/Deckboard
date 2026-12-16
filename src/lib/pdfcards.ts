@@ -146,7 +146,9 @@ const lookDist = (a: Uint8Array, b: Uint8Array) => {
 const lookCache = new Map<string, Promise<Uint8Array | null>>();
 /** The color fingerprint of a card's own picture (Scryfall's, or the one you saved). Null if it can't be read. */
 function cardLook(c: Card): Promise<Uint8Array | null> {
-  const url = c.imageSmall ?? c.imageNormal;
+  return urlLook(c.imageSmall ?? c.imageNormal);
+}
+export function urlLook(url?: string): Promise<Uint8Array | null> {
   if (!url) return Promise.resolve(null);
   if (!lookCache.has(url))
     lookCache.set(
@@ -203,6 +205,69 @@ export async function matchPictures(scans: Scan[], ids: number[], cards: Card[],
 /** What a recognized, untouched card "reads" as: its own data. */
 export function readingOf(c: Card): Reading {
   return { name: c.name, typeLine: c.typeLine, rules: c.oracle, flavor: '', power: c.power, toughness: c.toughness, credit: { raw: '' }, frame: null };
+}
+
+/** Are two card pictures the same image (Scryfall's vs your saved copy of it)? null if either can't be read. */
+export async function sameImage(a?: string, b?: string): Promise<boolean | null> {
+  if (!a || !b) return null;
+  if (a === b) return true;
+  const [x, y] = await Promise.all([urlLook(a), urlLook(b)]);
+  if (!x || !y) return null;
+  return lookDist(x, y) < 14;
+}
+
+/**
+ * Rules text in today's wording, for comparing an old printing with current Oracle text:
+ * "comes into play" / "enters the battlefield" → "enters", "spells you play" → "spells you cast",
+ * "remove … from the game" → "exile", the card's name → "~", and so on.
+ */
+export function modernize(text: string, name = ''): string {
+  let t = text.toLowerCase().replace(/\([^)]*\)/g, ' ');
+  const nm = name.toLowerCase().split(' // ')[0];
+  if (nm) t = t.split(nm).join('~');
+  return t
+    .replace(/\bthis (creature|enchantment|artifact|land|spell|card|permanent|equipment|aura|vehicle)\b/g, '~')
+    .replace(/enters the battlefield|comes into play|enters play/g, 'enters')
+    .replace(/\bput into (a|your|its owner's) graveyard from (the battlefield|play)/g, 'dies')
+    .replace(/\binto play\b/g, 'onto the battlefield')
+    .replace(/\b(in|from) play\b/g, '$1 the battlefield')
+    .replace(/\bremoved? (.{1,40}?) from the game\b/g, 'exile $1')
+    .replace(/\bspells you play\b/g, 'spells you cast')
+    .replace(/\bless to play\b/g, 'less to cast')
+    .replace(/\bplay (it|that card|them) without paying/g, 'cast $1 without paying')
+    .replace(/\bunder your control\b|\byou control\b/g, ' ')
+    .replace(/\bunless\b/g, 'unless')
+    .replace(/\{(\d+|x)\}/g, '$1')
+    .replace(/\{t\}|©|@/g, 't')
+    .replace(/[^a-z0-9~+\-/ ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** How much of a's text appears in b (1 = all of it): lets a trailing flavor paragraph not count as a change. */
+export function covered(a: string, b: string): number {
+  const big = (s: string) => {
+    const m = new Map<string, number>();
+    const t = ' ' + s + ' ';
+    for (let i = 0; i < t.length - 1; i++) m.set(t.slice(i, i + 2), (m.get(t.slice(i, i + 2)) ?? 0) + 1);
+    return m;
+  };
+  const A = big(a), B = big(b);
+  let hit = 0, n = 0;
+  for (const [k, v] of A) (n += v), (hit += Math.min(v, B.get(k) ?? 0));
+  return n ? hit / n : 1;
+}
+
+/** Same rules, maybe in older wording or with flavor text read in. */
+export function sameRules(oldText: string, newText: string, name = '', newName = name): boolean {
+  const a = modernize(oldText, name), b = modernize(newText, newName);
+  if (!a && !b) return true;
+  if (similar(a, b) >= 0.88) return true;
+  // all the original rules are there, and whatever's extra reads like flavor text (no rules words in it)
+  if (covered(a, b) < 0.9) return false;
+  const RULES = /\b(target|draw|draws|counter|damage|creature|creatures|player|opponent|untap|tap|sacrifice|destroy|exile|gain|gains|lose|loses|cast|token|mana|enters|dies|attack|attacks|block|blocks|card|cards|life|turn|spell|spells|control|controls|ability|power|toughness|graveyard|library|hand|battlefield)\b/;
+  const extra = newText.split(/\n+/).map((p) => modernize(p, newName)).filter((p) => p && covered(p, a) < 0.85);
+  return extra.every((p) => !RULES.test(p));
 }
 
 export function samePicture(a: Uint8Array, b: Uint8Array) {
@@ -767,11 +832,8 @@ export function diff(r: Reading, c: Card): string[] {
   const ch: string[] = [];
   if (similar(r.name, c.name) < 0.95) ch.push('name');
   if (r.typeLine && similar(r.typeLine, c.typeLine) < 0.85) ch.push('type');
-  const oracle = c.oracle.replace(/\([^)]*\)/g, '');
-  const rules = r.rules.replace(/\([^)]*\)/g, '');
-  // a leftover last paragraph that's really flavor text doesn't count as a change
-  const lessLast = rules.split('\n').slice(0, -1).join('\n');
-  if (rules && similar(rules, oracle) < 0.8 && !(lessLast && similar(lessLast, oracle) >= 0.85)) ch.push('text');
+  // old printings say things the old way ("comes into play", "spells you play"); flavor text may have been read in too
+  if (r.rules && !sameRules(c.oracle, r.rules, c.name, r.name)) ch.push('text');
   if (r.power && c.power != null && (r.power !== c.power || r.toughness !== c.toughness)) ch.push('P/T');
   if (colorChange(r, c)) ch.push('colors');
   return ch;

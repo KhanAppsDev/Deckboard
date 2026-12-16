@@ -5,7 +5,7 @@
  */
 import type { Axis, Card, DB, Deck } from './types';
 import { AXES } from './types';
-import { similar } from './pdfcards';
+import { sameRules } from './pdfcards';
 import { cardAxisScore, cardTags, autoTags, deckStats, scaledScores, TAG_BY_ID, ROLE_NAME } from './analysis';
 
 export type Original = Pick<Card, 'name' | 'manaCost' | 'cmc' | 'typeLine' | 'types' | 'subtypes' | 'supertypes' | 'power' | 'toughness' | 'loyalty' | 'oracle' | 'keywords' | 'colors' | 'colorIdentity' | 'imageSmall' | 'imageNormal' | 'set' | 'cn'>;
@@ -29,12 +29,15 @@ export interface Change {
   delta: Record<Axis, number>;
   /** one-sentence takeaway */
   summary: string;
+  /** nothing real changed: worth restoring to the Scryfall version */
+  unchanged: boolean;
 }
 
 const norm = (s: string) => s.replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const pt = (c: Pick<Card, 'power' | 'toughness'>) => (c.power != null ? `${c.power}/${c.toughness}` : '');
 
-export function describe(o: Partial<Card>, now: Card, db: DB): Change {
+/** sameArt: whether your picture is the same image as the original's (checked by eye, see sameImage); unknown = compare addresses */
+export function describe(o: Partial<Card>, now: Card, db: DB, sameArt?: boolean | null): Change {
   const orig = asCard(o, now.key);
   const kinds: string[] = [];
   const lines: string[] = [];
@@ -54,9 +57,9 @@ export function describe(o: Partial<Card>, now: Card, db: DB): Change {
   }
   if (pt(orig) !== pt(now)) (kinds.push('P/T'), lines.push(`Power/toughness ${pt(orig) || '—'} → ${pt(now) || '—'}`));
   // small differences are usually reading noise from a PDF import, not a rewrite
-  const textChanged = norm(orig.oracle) !== norm(now.oracle) && similar(norm(orig.oracle), norm(now.oracle)) < 0.93;
+  const textChanged = norm(orig.oracle) !== norm(now.oracle) && !sameRules(orig.oracle, now.oracle, orig.name, now.name);
   if (textChanged) kinds.push('New text');
-  const art = (orig.imageSmall ?? '') !== (now.imageSmall ?? '') || (orig.imageNormal ?? '') !== (now.imageNormal ?? '');
+  const art = sameArt != null ? !sameArt : (orig.imageSmall ?? '') !== (now.imageSmall ?? '') || (orig.imageNormal ?? '') !== (now.imageNormal ?? '');
   const artOnly = !kinds.length && art;
   if (art) kinds.push('Art swap');
 
@@ -75,6 +78,7 @@ export function describe(o: Partial<Card>, now: Card, db: DB): Change {
   const down = AXES.filter((a) => delta[a] < -0.2).sort((a, b) => delta[a] - delta[b]);
   let summary: string;
   if (artOnly) summary = 'Art swap: same card, your picture.';
+  else if (!kinds.length) summary = 'No real changes: same card as the original (an older printing’s wording, or the same picture).';
   else if (!up.length && !down.length) summary = textChanged || kinds.length ? 'Plays the same role as the original.' : 'No changes from the original.';
   else {
     const more = up.map((a) => {
@@ -84,7 +88,7 @@ export function describe(o: Partial<Card>, now: Card, db: DB): Change {
     const less = down.map((a) => ROLE_NAME[a]);
     summary = `This makes it ${more.length ? `more of a ${more.join(' and ')} card` : ''}${more.length && less.length ? ' and ' : ''}${less.length ? `less ${less.join(' and ')}` : ''} than the original.`;
   }
-  return { kinds, lines, artOnly, gained, lost, delta, summary };
+  return { kinds, lines, artOnly, gained, lost, delta, summary, unchanged: !kinds.length };
 }
 
 /** The deck's role shares as it is, and as it would be with every edited card back to its original. */
