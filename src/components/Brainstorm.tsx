@@ -3,7 +3,7 @@ import type { Axis, DeckKind } from '../lib/types';
 import { AXES } from '../lib/types';
 import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
-import { brainstorm, buildHorde, colorKey, colorName, COLORS, deckListFor, type Tier, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
+import { brainstorm, buildHorde, parseColors, CLASSES, type Theme, colorKey, colorName, COLORS, deckListFor, type Tier, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
 import { ManaCost, CardTile, hoverProps } from './bits';
 import { deckRole } from '../lib/analysis';
 import { ROLE_INFO } from '../lib/roles';
@@ -50,17 +50,35 @@ export function BrainstormView() {
       if (abort.current === ac) setBusy(false);
     }
   }
-  const runColors = (k = kind, cs = colorKey(colors), g: Goal = k === 'player' ? role : tier) =>
+  const runColors = (k = kind, cs = colorKey(colors), g: Goal = k === 'player' ? role : tier, only?: Theme) =>
     go(async (signal) => {
       setIdeas(null);
       setShown(4);
-      const r = await brainstorm({ kind: k, colors: cs, goal: g, db, settings: db.settings }, say, signal);
+      const r = await brainstorm({ kind: k, colors: cs, goal: g, db, settings: db.settings, only }, say, signal);
       setIdeas(r);
     });
+  /** Build one theme in one color mix and show its cards (horde for a race, player deck for a class). */
+  const buildOne = (th: Theme, cs: string, k: DeckKind, g: Goal) => {
+    setMode('colors');
+    setKind(k);
+    setColors(cs.split(''));
+    if (k === 'player') setRole(g as Axis);
+    else setTier(g as (typeof TIERS)[number]);
+    void runColors(k, cs, g, th);
+  };
   const runClass = () =>
     go(async (signal) => {
       setExplore(null);
-      setExplore(await exploreClass(cls, db, db.settings, say, signal));
+      const { colors: typed, rest } = parseColors(cls);
+      const ex = await exploreClass(rest || cls, db, db.settings, say, signal);
+      setExplore(ex);
+      // colors typed too ("Boros goblins"): go straight to the cards
+      if (typed) {
+        const race = ex.theme.types.length > 0 && !ex.theme.types.some((t) => CLASSES.has(t)) && !ex.theme.invented;
+        const fit = ex.fits.find((f) => f.colors === typed);
+        const bestRole = fit ? [...AXES].sort((a, b) => fit.shares[b] - fit.shares[a])[0] : role;
+        setTimeout(() => buildOne(ex.theme, typed, race ? 'horde' : 'player', race ? tier : bestRole), 0);
+      }
     });
 
   const start = (idea: Idea) =>
@@ -78,7 +96,7 @@ export function BrainstormView() {
             {(
               [
                 ['colors', 'By colors & role'],
-                ['class', 'By class'],
+                ['class', 'By type'],
               ] as const
             ).map(([m, l]) => (
               <button key={m} className={'px-3 ' + (mode === m ? 'bg-raised text-ink' : 'text-mute hover:text-ink')} onClick={() => setMode(m)}>
@@ -150,7 +168,7 @@ export function BrainstormView() {
               if (cls.trim()) void runClass();
             }}
           >
-            <input className="input flex-1 min-w-[200px]" value={cls} onChange={(e) => setCls(e.target.value)} placeholder="A class (Barbarian), an invented one (Gardener), types (Plant, Fungus), or any word (storm)" />
+            <input className="input flex-1 min-w-[200px]" value={cls} onChange={(e) => setCls(e.target.value)} placeholder="A class or race, with colors if you like: Barbarian · Boros goblins · Gardener · Plant, Fungus · storm" />
             <button className="btn btn-primary h-9 px-5" disabled={busy || !cls.trim()}>
               {busy ? 'Thinking…' : 'Where does it fit?'}
             </button>
@@ -171,7 +189,7 @@ export function BrainstormView() {
 
         {mode === 'colors' && ideas && (
           <div className="mt-5 grid gap-4">
-            {!ideas.length && <p className="text-mute">Nothing new to suggest in these colors. Try another mix.</p>}
+            {!ideas.length && <p className="text-mute">Nothing to suggest here. For a horde, the race needs tokens; for a deck, a few cards in these colors. Try another mix.</p>}
             {ideas.slice(0, shown).map((idea, i) =>
               idea.kit ? (
                 <HordeCard key={idea.type + i} idea={idea} initial={tier} onStart={(built) => start({ ...idea, built })} />
@@ -197,13 +215,9 @@ export function BrainstormView() {
                 <ClassRow
                   key={f.colors}
                   f={f}
-                  onBrainstorm={(r) => {
-                    setMode('colors');
-                    setKind('player');
-                    setColors(f.colors.split(''));
-                    setRole(r);
-                    void runColors('player', f.colors, r);
-                  }}
+                  isRace={explore.theme.types.length > 0 && !explore.theme.types.some((t) => CLASSES.has(t)) && !explore.theme.invented}
+                  onBrainstorm={(r) => buildOne(explore.theme, f.colors, 'player', r)}
+                  onHorde={() => buildOne(explore.theme, f.colors, 'horde', tier)}
                 />
               ))}
             </div>
@@ -417,7 +431,7 @@ function SwapBadge({ to }: { to: string }) {
   );
 }
 
-function ClassRow({ f, onBrainstorm }: { f: ClassFit; onBrainstorm: (r: Axis) => void }) {
+function ClassRow({ f, isRace, onBrainstorm, onHorde }: { f: ClassFit; isRace: boolean; onBrainstorm: (r: Axis) => void; onHorde: () => void }) {
   const best = [...AXES].sort((a, b) => f.shares[b] - f.shares[a]);
   return (
     <div className="rounded-lg border border-line bg-surface p-3 grid grid-cols-1 md:grid-cols-[170px_1fr_260px] gap-3 items-center" data-testid="class-fit">
@@ -441,9 +455,14 @@ function ClassRow({ f, onBrainstorm }: { f: ClassFit; onBrainstorm: (r: Axis) =>
         )}
       </div>
       <div className="flex gap-1.5 flex-wrap md:justify-end">
-        {best.slice(0, 2).map((a) => (
-          <button key={a} className="btn" disabled={!!f.taken} onClick={() => onBrainstorm(a)} style={{ borderColor: AXIS_COLOR[a] }}>
-            {roleWord(a)} ideas
+        {isRace && (
+          <button className="btn btn-primary" onClick={onHorde}>
+            Build horde
+          </button>
+        )}
+        {best.slice(0, isRace ? 1 : 2).map((a) => (
+          <button key={a} className="btn" onClick={() => onBrainstorm(a)} style={{ borderColor: AXIS_COLOR[a] }}>
+            {roleWord(a)} deck
           </button>
         ))}
       </div>

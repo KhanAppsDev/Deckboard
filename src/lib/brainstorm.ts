@@ -247,11 +247,12 @@ export function colorSplit(picks: { card: Card; swap?: string; qty?: number }[],
 }
 
 export async function brainstorm(
-  opts: { kind: Deck['kind']; colors: string; goal: Goal; db: DB; settings: Settings },
+  /** only: build just this theme (a race for hordes; a class, invented class or type list for players) */
+  opts: { kind: Deck['kind']; colors: string; goal: Goal; db: DB; settings: Settings; only?: Theme },
   say: (line: string) => void,
   signal?: AbortSignal,
 ): Promise<Idea[]> {
-  const { kind, colors, goal, db, settings } = opts;
+  const { kind, colors, goal, db, settings, only } = opts;
   const pool = poolOf(db);
   const idq = colors || 'c';
   const types = await creatureTypes();
@@ -295,7 +296,8 @@ export async function brainstorm(
     };
     const ranked = usable.sort((a, b) => pre(b) - pre(a));
     // always leave room for an invented class or two: the unusual ideas
-    const shortlist = [...ranked.filter((t) => !t.invented).slice(0, 6), ...ranked.filter((t) => t.invented).slice(0, 3)];
+    const shortlist = only ? [only] : [...ranked.filter((t) => !t.invented).slice(0, 6), ...ranked.filter((t) => t.invented).slice(0, 3)];
+    if (only) members.set(only.name, creatures.filter((c) => isMember(c, only)));
     if (!shortlist.length) return [];
     say(`Shortlist: ${shortlist.map((t) => plural(t.name)).join(', ')}`);
 
@@ -311,7 +313,7 @@ export async function brainstorm(
       const { cards: tr, total } = await searchT(`${themeQuery(th)} id<=${idq} -t:land`, 2, signal);
       const tribe = tr.map(fromScryfall);
       const bodies = tribe.filter((c) => isMember(c, th));
-      if (bodies.length < 5) continue;
+      if (bodies.length < (only ? 1 : 5)) continue;
       let ls = legendsFor(th);
       let similar = false;
       if (!ls.length) {
@@ -367,13 +369,15 @@ export async function brainstorm(
   async function hordeIdeas(): Promise<Idea[]> {
     const tier = goal as Tier;
     say(`Looking through ${colorName(colors)} creatures`);
-    const raw = (await search(`t:creature id<=${idq}`, 3, signal)).map(fromScryfall);
+    const raw = (await search(only ? `t:creature id<=${idq} (${only.types.map((t) => `t:"${t}"`).join(' or ') || 't:creature'})` : `t:creature id<=${idq}`, 3, signal)).map(fromScryfall);
     const races = new Map<string, Card[]>();
     for (const c of raw) for (const t of c.subtypes) if (types.has(t) && !CLASSES.has(t) && !TOO_GENERIC.has(t)) races.set(t, [...(races.get(t) ?? []), c]);
     // every color you picked should show up: rank races by size and by how evenly they spread over your colors
     const want = colors.split('').filter(Boolean);
     const spread = (cs: Card[]) => (want.length <= 1 ? 1 : Math.min(...want.map((c) => cs.filter((x) => x.colorIdentity.includes(c)).length)) / Math.max(1, ...want.map((c) => cs.filter((x) => x.colorIdentity.includes(c)).length)));
-    const list = [...races.entries()]
+    const list = only
+      ? only.types.map((t) => [t, races.get(t) ?? []] as [string, Card[]]).filter(([, cs]) => cs.length > 0).slice(0, 1)
+      : [...races.entries()]
       .filter(([t, cs]) => cs.length >= 6 && !isTaken(pool, t, colors))
       .sort((a, b) => Math.min(30, b[1].length) * (0.4 + spread(b[1])) - Math.min(30, a[1].length) * (0.4 + spread(a[1])))
       .slice(0, 10);
@@ -560,6 +564,28 @@ export function deckListFor(idea: Idea): string {
   return lines.join('\n');
 }
 
+/* ---------------- "Boros goblins", "red white goblin" ---------------- */
+
+const COLOR_WORDS: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', w: 'W', u: 'U', b: 'B', r: 'R', g: 'G' };
+/** Pull color words and guild/shard names out of what was typed. */
+export function parseColors(text: string): { colors: string | null; rest: string } {
+  const found = new Set<string>();
+  const byName = Object.entries(NAMES).filter(([k]) => k.length > 0);
+  const rest = text
+    .split(/[\s,]+/)
+    .filter((w) => {
+      const lw = w.toLowerCase();
+      const guild = byName.find(([, n]) => n.toLowerCase() === lw);
+      if (guild) return guild[0].split('').forEach((c) => found.add(c)), false;
+      if (lw === 'mono' || lw === 'colorless') return false;
+      if (COLOR_WORDS[lw] && (lw.length > 1 || text.trim().split(/\s+/).length > 1)) return found.add(COLOR_WORDS[lw]), false;
+      if (/^[wubrg]{2,5}$/i.test(w)) return w.toUpperCase().split('').forEach((c) => found.add(c)), false;
+      return true;
+    })
+    .join(' ');
+  return { colors: found.size ? colorKey(found) : null, rest };
+}
+
 /* ---------------- start from a class ---------------- */
 
 export interface ClassFit {
@@ -587,7 +613,12 @@ const COMBOS = (() => {
 export async function exploreClass(name: string, db: DB, settings: Settings, say: (l: string) => void, signal?: AbortSignal): Promise<{ type: string; theme: Theme; fits: ClassFit[] }> {
   const types = await creatureTypes();
   // "Barbarian" (a type), "Gardener" (an invented class), "Plant, Saproling" (types you list), or any word (searched in art and text)
-  const words = name.split(/[,/]+|\s+and\s+/).map((w) => w.trim()).filter(Boolean);
+  let words = name.split(/[,/]+|\s+and\s+/).map((w) => w.trim()).filter(Boolean);
+  // "plant fungus": several types with only spaces between them
+  if (words.length === 1 && words[0].includes(' ')) {
+    const parts = words[0].split(/\s+/);
+    if (parts.every((p) => [...types].some((t) => t.toLowerCase() === singular(p).toLowerCase()))) words = parts;
+  }
   const asType = (w: string) => {
     const s1 = singular(w.replace(/^./, (c) => c.toUpperCase()));
     return [...types].find((t) => t.toLowerCase() === s1.toLowerCase());
