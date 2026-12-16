@@ -57,6 +57,8 @@ export interface Scan {
   thumb: string;
   /** tiny grayscale fingerprint, to spot duplicate cards (e.g. 9 Islands) */
   print: Uint8Array;
+  /** small color fingerprint, to recognize an untouched Scryfall picture */
+  look: Uint8Array;
 }
 
 const OPS_SAVE = 10, OPS_RESTORE = 11, OPS_TRANSFORM = 12, OPS_PAINT_IMAGE = 85;
@@ -122,6 +124,84 @@ function fingerprint(c: HTMLCanvasElement): Uint8Array {
   return out;
 }
 
+/** 16×22 color thumbnail of a whole card picture (corners and border included, like Scryfall's images). */
+export function colorPrint(src: CanvasImageSource): Uint8Array {
+  const t = document.createElement('canvas');
+  t.width = 16;
+  t.height = 22;
+  const g = t.getContext('2d', { willReadFrequently: true })!;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(src, 0, 0, 16, 22);
+  const d = g.getImageData(0, 0, 16, 22).data;
+  const out = new Uint8Array(16 * 22 * 3);
+  for (let i = 0; i < 16 * 22; i++) (out[i * 3] = d[i * 4]), (out[i * 3 + 1] = d[i * 4 + 1]), (out[i * 3 + 2] = d[i * 4 + 2]);
+  return out;
+}
+const lookDist = (a: Uint8Array, b: Uint8Array) => {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
+  return s / a.length;
+};
+
+const lookCache = new Map<string, Promise<Uint8Array | null>>();
+/** The color fingerprint of a card's own picture (Scryfall's, or the one you saved). Null if it can't be read. */
+function cardLook(c: Card): Promise<Uint8Array | null> {
+  const url = c.imageSmall ?? c.imageNormal;
+  if (!url) return Promise.resolve(null);
+  if (!lookCache.has(url))
+    lookCache.set(
+      url,
+      new Promise((res) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          try {
+            res(colorPrint(img));
+          } catch {
+            res(null); // the picture's server didn't allow reading it
+          }
+        };
+        img.onerror = () => res(null);
+        img.src = url;
+      }),
+    );
+  return lookCache.get(url)!;
+}
+
+/**
+ * Untouched cards in proxy PDFs are usually Scryfall's own picture, pixel for pixel.
+ * Compare each scan with every candidate card's picture: a near-exact match identifies the card for certain.
+ */
+export async function matchPictures(scans: Scan[], ids: number[], cards: Card[], onProgress?: (done: number, total: number) => void): Promise<Map<number, string>> {
+  const looks: { key: string; look: Uint8Array }[] = [];
+  let done = 0;
+  const queue = [...cards];
+  await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      for (let c = queue.shift(); c; c = queue.shift()) {
+        const l = await cardLook(c);
+        if (l) looks.push({ key: c.key, look: l });
+        onProgress?.(++done, cards.length);
+      }
+    }),
+  );
+  const out = new Map<number, string>();
+  for (const id of ids) {
+    let best: { key: string; d: number } | null = null;
+    for (const l of looks) {
+      const d = lookDist(scans[id].look, l.look);
+      if (!best || d < best.d) best = { key: l.key, d };
+    }
+    if (best && best.d < 7) out.set(id, best.key);
+  }
+  return out;
+}
+
+/** What a recognized, untouched card "reads" as: its own data. */
+export function readingOf(c: Card): Reading {
+  return { name: c.name, typeLine: c.typeLine, rules: c.oracle, flavor: '', power: c.power, toughness: c.toughness, credit: { raw: '' }, frame: null };
+}
+
 export function samePicture(a: Uint8Array, b: Uint8Array) {
   let s = 0;
   for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
@@ -173,7 +253,7 @@ export async function extractScans(file: File, onProgress: (msg: string, frac: n
         cv.getContext('2d')!.drawImage(rendered, Math.min(x0, x1), Math.min(y0, y1), w, h, 0, 0, w, h);
       }
       const canvas = scaleTo(cv, READ_W);
-      scans.push({ id: scans.length, page: p, canvas, thumb: scaleTo(canvas, 160).toDataURL('image/jpeg', 0.8), print: fingerprint(canvas) });
+      scans.push({ id: scans.length, page: p, canvas, thumb: scaleTo(canvas, 160).toDataURL('image/jpeg', 0.8), print: fingerprint(canvas), look: colorPrint(canvas) });
     }
     page.cleanup();
   }
@@ -661,6 +741,8 @@ export interface Plan {
   /** chosen deck card key, or null for none */
   match: string | null;
   kind: 'edited' | 'same' | 'basic' | 'none' | 'cover' | 'rules';
+  /** recognized by its picture (untouched card) */
+  picture?: boolean;
   /** for a horde cover: the horde deck it goes on */
   coverDeck?: string | null;
   /** what changed versus the matched card */
@@ -693,9 +775,16 @@ export function diff(r: Reading, c: Card): string[] {
 }
 
 /** Score every deck card for every scan, then hand out matches best-first so no card is used twice. */
-export function plan(readings: Map<number, Reading>, groups: Map<number, number[]>, cards: Card[], decks: Deck[] = [], db?: DB): Plan[] {
+export function plan(readings: Map<number, Reading>, groups: Map<number, number[]>, cards: Card[], decks: Deck[] = [], db?: DB, pictures: Map<number, string> = new Map()): Plan[] {
   const plans: Plan[] = [];
+  const deckKeys = new Set(cards.map((c) => c.key));
   for (const [id, r] of readings) {
+    // same picture as the card's own: certain, and unchanged
+    const pk = pictures.get(id);
+    if (pk && deckKeys.has(pk)) {
+      plans.push({ scan: id, copies: groups.get(id) ?? [], reading: r, guesses: [{ key: pk, score: 0.995, why: 'same picture as the card in your deck' }], match: pk, kind: 'same', changes: [], use: false, picture: true });
+      continue;
+    }
     const ck = coverKind(r);
     if (ck) {
       const best = ck === 'cover' && db ? coverFit(r, decks, db)[0] : undefined;
@@ -706,8 +795,8 @@ export function plan(readings: Map<number, Reading>, groups: Map<number, number[
     const guesses = cards.map((c) => fit(r, c)).sort((a, b) => b.score - a.score).slice(0, 8);
     plans.push({ scan: id, copies: groups.get(id) ?? [], reading: r, guesses, match: null, kind: 'none', changes: [], use: false });
   }
-  const taken = new Set<string>();
-  const pairs = plans.filter((p) => !isBasic(p.reading) && p.kind !== 'cover' && p.kind !== 'rules').flatMap((p) => p.guesses.map((g) => ({ p, g })));
+  const taken = new Set<string>(plans.filter((p) => p.picture).map((p) => p.match!));
+  const pairs = plans.filter((p) => !p.picture && !isBasic(p.reading) && p.kind !== 'cover' && p.kind !== 'rules').flatMap((p) => p.guesses.map((g) => ({ p, g })));
   pairs.sort((a, b) => b.g.score - a.g.score);
   for (const { p, g } of pairs) {
     if (p.match || taken.has(g.key) || g.score < 0.45) continue;
@@ -716,7 +805,7 @@ export function plan(readings: Map<number, Reading>, groups: Map<number, number[
   }
   // leftovers: if only a few deck cards are still free, suggest one of the same card type
   for (const p of plans) {
-    if (p.match || isBasic(p.reading) || p.kind === 'cover' || p.kind === 'rules') continue;
+    if (p.match || p.picture || isBasic(p.reading) || p.kind === 'cover' || p.kind === 'rules') continue;
     const ty = splitTypes(p.reading.typeLine);
     const free = cards.filter((c) => !taken.has(c.key) && !/\bbasic\b/i.test(c.typeLine));
     const same = free.filter((c) => c.types.some((t) => ty.includes(t)));
@@ -729,7 +818,7 @@ export function plan(readings: Map<number, Reading>, groups: Map<number, number[
   }
   const byKey = new Map(cards.map((c) => [c.key, c]));
   for (const p of plans) {
-    if (p.kind === 'cover' || p.kind === 'rules') continue;
+    if (p.kind === 'cover' || p.kind === 'rules' || p.picture) continue;
     // a near miss of the matched card's own name is a misread, not a rename: use the real name
     const c = byKey.get(p.match ?? '');
     if (c && p.reading.name !== c.name && similar(p.reading.name, c.name) >= 0.8) p.reading = { ...p.reading, name: c.name };

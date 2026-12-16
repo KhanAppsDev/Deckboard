@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import type { Card } from '../lib/types';
 import { useStore } from '../lib/store';
 import { cardKeyFor, detectKeywords, splitTypeLine } from '../lib/cardutil';
-import { bestDeck, cardImages, cardWords, colorChange, swapCost, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
+import { bestDeck, cardImages, cardWords, matchPictures, readingOf, colorChange, swapCost, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
 import { ManaCost } from './bits';
 
 type Stage = { kind: 'pick' } | { kind: 'working'; msg: string; frac: number } | { kind: 'review' } | { kind: 'error'; msg: string };
@@ -21,6 +21,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
   const [scans, setScans] = useState<Scan[]>([]);
   const [readings, setReadings] = useState<Map<number, Reading>>(new Map());
   const [groups, setGroups] = useState<Map<number, number[]>>(new Map());
+  const [pictures, setPictures] = useState<Map<number, string>>(new Map());
   const [target, setTarget] = useState<string>('');
   const [deckFit, setDeckFit] = useState<{ id: string; score: number }[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -48,7 +49,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
   // re-match whenever the target deck changes
   useEffect(() => {
     if (stage.kind !== 'review' || !deck) return;
-    setPlans(plan(readings, groups, cards, db.decks, db));
+    setPlans(plan(readings, groups, cards, db.decks, db, pictures));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 
@@ -63,30 +64,46 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
       const words = cardWords(Object.values(db.cards));
       const known = new Set<string>();
       for (const c of Object.values(db.cards)) [...c.types, ...c.subtypes, ...c.supertypes].forEach((t) => known.add(t));
-      say('Loading the text reader (first time takes a few seconds)', 0.15);
-      const reader = await makeReader();
-      const rd = new Map<number, Reading>();
       const reps = [...g.keys()];
-      try {
-        for (let i = 0; i < reps.length; i++) {
-          if (cancelled.current) return;
-          say(`Reading card ${i + 1} of ${reps.length}`, 0.15 + 0.85 * (i / reps.length));
-          rd.set(reps[i], await reader.read(found[reps[i]], known, words));
+      // 1. untouched cards: the PDF has the card's own picture. Recognize those by sight; no reading needed.
+      const candidates = db.decks.filter((d) => !d.hidden || d.id === deckId);
+      const pool = new Map<string, Card>();
+      for (const d of deckId ? candidates.filter((x) => x.id === deckId) : candidates) for (const c of deckCards(d, db)) if (!/\bbasic\b/i.test(c.typeLine)) pool.set(c.key, c);
+      const pics = await matchPictures(found, reps, [...pool.values()], (n, t) => say(`Comparing with your cards' pictures (${n} of ${t})`, 0.15 + 0.2 * (n / t)));
+      const rd = new Map<number, Reading>();
+      for (const [id, key] of pics) rd.set(id, readingOf(pool.get(key)!));
+      // 2. everything else was changed (or is a different printing): read it
+      const toRead = reps.filter((id) => !pics.has(id));
+      if (toRead.length) {
+        say('Loading the text reader (first time takes a few seconds)', 0.35);
+        const reader = await makeReader();
+        try {
+          for (let i = 0; i < toRead.length; i++) {
+            if (cancelled.current) return;
+            say(`Reading changed card ${i + 1} of ${toRead.length}`, 0.35 + 0.65 * (i / toRead.length));
+            rd.set(toRead[i], await reader.read(found[toRead[i]], known, words));
+          }
+        } finally {
+          void reader.close();
         }
-      } finally {
-        void reader.close();
       }
       if (cancelled.current) return;
-      const candidates = db.decks.filter((d) => !d.hidden || d.id === deckId);
-      const fits = bestDeck([...rd.values()], candidates, db);
+      const fits = bestDeck([...rd.entries()].filter(([id]) => !pics.has(id)).map(([, r]) => r), candidates, db);
+      // the deck most of the recognized pictures belong to wins
+      const picDeck = [...candidates].map((d) => ({ id: d.id, n: deckCards(d, db).filter((c) => [...pics.values()].includes(c.key)).length })).sort((a, b) => b.n - a.n)[0];
+      if (picDeck?.n) {
+        const i = fits.findIndex((f) => f.id === picDeck.id);
+        if (i > 0) fits.unshift(...fits.splice(i, 1));
+      }
       const pick = deckId ?? fits[0]?.id ?? '';
+      setPictures(pics);
       setScans(found);
       setGroups(g);
       setReadings(rd);
       setDeckFit(fits);
       setTarget(pick);
       const d = db.decks.find((x) => x.id === pick);
-      setPlans(plan(rd, g, d ? deckCards(d, db) : [], db.decks, db));
+      setPlans(plan(rd, g, d ? deckCards(d, db) : [], db.decks, db, pics));
       setStage({ kind: 'review' });
     } catch (e: any) {
       console.error(e);
@@ -105,7 +122,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
     });
   const setMatch = (scan: number, key: string | null) =>
     update(scan, (p) => {
-      const n = { ...p, match: key };
+      const n = { ...p, match: key, picture: false };
       settle(n, byKey.get(key ?? ''));
       return n;
     });
@@ -177,7 +194,10 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
     onClose();
   }
 
-  const shown = onlyCheck ? plans.filter(needsCheck) : plans;
+  // unchanged cards (recognized by picture, or reading the same as the original) stay out of the way
+  const quiet = (p: Plan) => p.kind === 'basic' || (p.kind === 'same' && confidence(p) >= 0.85);
+  const hidden = plans.filter(quiet).length;
+  const shown = onlyCheck ? plans : plans.filter((p) => !quiet(p));
 
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
@@ -267,8 +287,8 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
                   </select>
                 </label>
                 <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input type="checkbox" className="accent-[var(--accent)]" checked={onlyCheck} onChange={(e) => setOnlyCheck(e.target.checked)} />
-                  Only ones to check ({counts.check})
+                  <input type="checkbox" className="accent-[var(--accent)]" checked={onlyCheck} onChange={(e) => setOnlyCheck(e.target.checked)} data-testid="pdf-show-all" />
+                  Show unchanged cards ({hidden})
                 </label>
                 <span className="text-mute sm:ml-auto">
                   {counts.edited} edited · {counts.same} unchanged{counts.basic ? ` · ${counts.basic} basic lands` : ''}
@@ -295,7 +315,12 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
                     onEdit={(patch) => editReading(p.scan, patch)}
                   />
                 ))}
-                {!shown.length && <p className="text-mute text-center py-10">Nothing left to check.</p>}
+                {!onlyCheck && hidden > 0 && (
+                  <p className="text-mute text-[12px] py-2">
+                    {hidden} unchanged card{hidden === 1 ? '' : 's'} hidden: recognized by their picture or matching text. <button className="underline" onClick={() => setOnlyCheck(true)}>Show them</button>
+                  </p>
+                )}
+                {!shown.length && <p className="text-mute text-center py-10">Nothing changed in this PDF.</p>}
               </div>
 
               <div className="flex items-center justify-between gap-3 p-4 border-t border-line">
