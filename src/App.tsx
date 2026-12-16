@@ -10,6 +10,7 @@ import { HoverLayer, useDebounced } from './components/bits';
 import { DeckEditor } from './components/DeckEditor';
 import { CustomCardEditor } from './components/CustomCardEditor';
 import { PdfImport } from './components/PdfImport';
+import { BrainstormView } from './components/Brainstorm';
 import { CardDrawer, DeckDrawer } from './components/Drawers';
 import { AnalysisView, CardsView, CompareView } from './components/Views';
 import { SettingsDialog } from './components/Settings';
@@ -79,6 +80,7 @@ export default function App() {
     setTab,
     openSettings: () => setSettingsOpen(true),
     openCommand: () => setCmdOpen(true),
+    startDeck: (p) => { setTab('board'); setEditor({ open: true, id: null, kind: p.kind, prefill: p }); },
     importPdf: (deckId = null) => { setDeckOpen(null); setCardOpen(null); setPdf({ open: true, deckId }); },
   };
 
@@ -131,7 +133,7 @@ export default function App() {
               <span className="text-mute text-[11px] font-mono hidden sm:inline">{db.decks.length} decks</span>
             </div>
             <nav className="hidden md:flex gap-0.5 ml-2">
-              <Tabs tab={tab} setTab={setTab} />
+              <Tabs tab={tab} setTab={setTab} readOnly={store.readOnly} />
             </nav>
             <div className="hidden md:block relative flex-1 max-w-[560px] ml-2">
               {filterBox}
@@ -164,10 +166,10 @@ export default function App() {
               </>
             )}
           </div>
-          <nav className="md:hidden grid grid-cols-4 gap-1 px-2 pb-2">
-            <Tabs tab={tab} setTab={setTab} />
+          <nav className="md:hidden grid grid-cols-5 gap-1 px-2 pb-2">
+            <Tabs tab={tab} setTab={setTab} readOnly={store.readOnly} />
           </nav>
-          {tab !== 'compare' && (
+          {tab !== 'compare' && tab !== 'brainstorm' && (
             <div className="md:hidden relative px-2 pb-2">
               {filterBox}
             </div>
@@ -219,6 +221,8 @@ export default function App() {
           <AnalysisView decks={db.decks.filter((d) => !d.hidden && (!onlyParam || !store.readOnly || d.kind === onlyParam))} />
         ) : tab === 'cards' ? (
           <CardsView pred={pred} decks={db.decks.filter((d) => !onlyParam || !store.readOnly || d.kind === onlyParam)} />
+        ) : tab === 'brainstorm' ? (
+          <BrainstormView />
         ) : (
           <CompareView decks={db.decks.filter((d) => !onlyParam || !store.readOnly || d.kind === onlyParam)} />
         )}
@@ -238,10 +242,10 @@ export default function App() {
   );
 }
 
-function Tabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
+function Tabs({ tab, setTab, readOnly }: { tab: Tab; setTab: (t: Tab) => void; readOnly?: boolean }) {
   return (
     <>
-      {(['board', 'analysis', 'cards', 'compare'] as Tab[]).map((t) => (
+      {([...(['board', 'analysis', 'cards', 'compare'] as Tab[]), ...(readOnly ? [] : (['brainstorm'] as Tab[]))]).map((t) => (
         <button key={t} onClick={() => setTab(t)} className={'px-2.5 h-8 md:h-7 rounded text-[13px] capitalize ' + (tab === t ? 'bg-raised text-ink' : 'text-mute hover:text-ink')}>
           {t}
         </button>

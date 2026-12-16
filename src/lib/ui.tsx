@@ -11,8 +11,9 @@ export interface UI {
   openSettings: () => void;
   openCommand: () => void;
   importPdf: (deckId?: string | null) => void;
+  startDeck: (p: { name: string; kind: DeckKind; list: string }) => void;
 }
-export type Tab = 'board' | 'analysis' | 'cards' | 'compare';
+export type Tab = 'board' | 'analysis' | 'cards' | 'compare' | 'brainstorm';
 
 export const UICtx = createContext<UI | null>(null);
 export const useUI = () => {
