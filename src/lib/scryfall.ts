@@ -32,6 +32,7 @@ export function fromScryfall(sc: any): Card {
     colorIdentity: sc.color_identity ?? [],
     imageSmall: imgs.small,
     imageNormal: imgs.normal,
+    imageArt: imgs.art_crop,
     scryfallUri: sc.scryfall_uri,
     isCustom: false,
     isToken: /token/i.test(sc.layout ?? '') || /^token\b/i.test(typeLine),

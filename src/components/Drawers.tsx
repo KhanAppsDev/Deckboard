@@ -9,6 +9,7 @@ import { CurveChart, HordeMeter, MiniRadar } from './charts';
 import { AxisExplain, RoleScores } from './RoleScores';
 import { CardFace, ManaCost, OracleText, hoverProps } from './bits';
 import { buildRows, RoleBadge } from './Board';
+import { showsScan } from '../lib/cardutil';
 import { mainRole } from '../lib/sort';
 
 function Side({ open, onClose, children, width = 520 }: { open: boolean; onClose: () => void; children: React.ReactNode; width?: number }) {
@@ -210,7 +211,7 @@ export function CardDrawer({ cardKey, onClose }: { cardKey: string | null; onClo
 
           <div className="grid grid-cols-1 sm:grid-cols-[220px_1fr] gap-5 mt-4">
             <div>
-              {card.imageSmall && (!card.isCustom || card.imageSmall) ? (
+              {showsScan(card) ? (
                 <img src={card.imageNormal ?? card.imageSmall} width={220} className="rounded-[4.75%/3.5%]" alt={card.name} />
               ) : (
                 <CardFace card={card} width={220} />

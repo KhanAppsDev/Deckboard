@@ -3,10 +3,12 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { toast } from 'sonner';
 import type { Card } from '../lib/types';
 import { useStore } from '../lib/store';
-import { cardKeyFor, detectKeywords, parseManaCost, splitTypeLine } from '../lib/cardutil';
+import { artFor, cardKeyFor, detectKeywords, parseManaCost, splitTypeLine } from '../lib/cardutil';
 import { CardFace } from './bits';
 
-async function fileToDataUrl(file: File, maxW = 488): Promise<string> {
+type ImageMode = 'art' | 'crop' | 'full';
+
+async function fileToDataUrl(file: File, maxW = 488): Promise<{ url: string; ratio: number }> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -17,7 +19,7 @@ async function fileToDataUrl(file: File, maxW = 488): Promise<string> {
     c.width = Math.round(img.naturalWidth * scale);
     c.height = Math.round(img.naturalHeight * scale);
     c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.86);
+    return { url: c.toDataURL('image/jpeg', 0.86), ratio: img.naturalHeight / img.naturalWidth };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -25,16 +27,20 @@ async function fileToDataUrl(file: File, maxW = 488): Promise<string> {
 
 export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open: boolean; initial: Partial<Card> | null; renameFrom?: string; onClose: () => void }) {
   const { db, upsertCard } = useStore();
-  const [f, setF] = useState({ mv: '', origSmall: '', name: '', manaCost: '', typeLine: '', power: '', toughness: '', loyalty: '', oracle: '', keywords: '', colors: [] as string[], colorsManual: false, image: '', imageMode: 'art' as 'art' | 'full', isToken: false });
+  const [f, setF] = useState({ mv: '', name: '', manaCost: '', typeLine: '', power: '', toughness: '', loyalty: '', oracle: '', keywords: '', colors: [] as string[], colorsManual: false, image: '', imageMode: 'art' as ImageMode, isToken: false });
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const c = initial ?? {};
-    const img = c.imageNormal ?? c.imageSmall ?? '';
+    // A card you're editing keeps its own illustration, drawn in the text frame with your changes;
+    // only a whole-card picture you chose on purpose ("show whole card") stays as is.
+    const keepFull = c.isCustom && !!c.imageSmall && !!c.imageNormal && !c.imageNormal.includes('cards.scryfall.io');
+    const art = artFor(c);
+    const img = keepFull ? c.imageNormal! : art.src ?? '';
+    const mode: ImageMode = keepFull ? 'full' : art.crop ? 'crop' : 'art';
     setF({
       mv: c.cmc != null && c.typeLine && c.typeLine !== 'Unknown' && parseManaCost(c.manaCost ?? '').cmc !== c.cmc ? String(c.cmc) : '',
-      origSmall: c.imageSmall && c.imageNormal ? c.imageSmall : '',
       name: c.name ?? '',
       manaCost: c.manaCost ?? '',
       typeLine: c.typeLine && c.typeLine !== 'Unknown' ? c.typeLine : c.hint ?? '',
@@ -46,7 +52,7 @@ export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open:
       colors: c.colors ?? [],
       colorsManual: false,
       image: img,
-      imageMode: c.imageSmall ? 'full' : 'art',
+      imageMode: mode,
       isToken: !!c.isToken,
     });
   }, [open, initial]);
@@ -76,8 +82,9 @@ export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open:
     keywords: kws,
     colors,
     colorIdentity: colors,
-    imageSmall: f.image && f.imageMode === 'full' ? (f.origSmall && f.image === (initial?.imageNormal ?? '') ? f.origSmall : f.image) : undefined,
+    imageSmall: f.image && f.imageMode === 'full' ? f.image : undefined,
     imageNormal: f.image || undefined,
+    cropArt: f.image && f.imageMode === 'crop' ? true : undefined,
     isCustom: true,
     isToken: f.isToken,
     edited: fromScryfall || undefined,
@@ -151,16 +158,29 @@ export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open:
               <Field label="Image (optional)" className="col-span-6">
                 <div className="flex items-center gap-2 flex-wrap">
                   <button className="btn" onClick={() => fileRef.current?.click()}>Upload image…</button>
-                  <input ref={fileRef} type="file" accept="image/*" hidden onChange={async (e) => { const file = e.target.files?.[0]; if (file) set('image', await fileToDataUrl(file)); e.target.value = ''; }} />
+                  <input ref={fileRef} type="file" accept="image/*" hidden onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    const { url, ratio } = await fileToDataUrl(file);
+                    // a picture shaped like a whole card (63×88) is probably a card scan: use just its art box
+                    setF((x) => ({ ...x, image: url, imageMode: ratio > 1.25 && ratio < 1.55 ? 'crop' : 'art' }));
+                  }} />
                   <input className="input flex-1 min-w-[160px]" placeholder="…or paste an image URL" value={f.image.startsWith('data:') ? '' : f.image} onChange={(e) => set('image', e.target.value)} />
                   {f.image && <button className="btn btn-ghost" onClick={() => set('image', '')}>Remove</button>}
                 </div>
                 {f.image && (
-                  <div className="flex gap-3 mt-2 text-[12px]">
-                    {(['art', 'full'] as const).map((m) => (
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap gap-x-4 gap-y-1 mt-2 text-[12px]">
+                    {(
+                      [
+                        ['art', 'Just art', 'framed with your text'],
+                        ['crop', 'Card picture', 'use only its art box'],
+                        ['full', 'Card picture', 'show the whole card as is'],
+                      ] as const
+                    ).map(([m, l, d]) => (
                       <label key={m} className="flex items-center gap-1.5 cursor-pointer">
                         <input type="radio" checked={f.imageMode === m} onChange={() => set('imageMode', m)} className="accent-[var(--accent)]" />
-                        {m === 'art' ? 'Art only (framed with your text)' : 'Whole card scan'}
+                        {l} <span className="text-mute">({d})</span>
                       </label>
                     ))}
                   </div>
@@ -173,7 +193,7 @@ export function CustomCardEditor({ open, initial, renameFrom, onClose }: { open:
             </div>
             <div className="flex flex-col items-center gap-2">
               <span className="label self-start">Preview</span>
-              {card.imageSmall ? <img src={card.imageSmall} width={250} className="rounded-[4.75%/3.5%]" alt="" /> : <CardFace card={card} width={250} />}
+              {card.imageSmall ? <img src={card.imageNormal ?? card.imageSmall} width={250} className="rounded-[4.75%/3.5%]" alt="" /> : <CardFace card={card} width={250} />}
               <div className="text-[11.5px] text-mute self-stretch">
                 MV <b className="font-mono text-ink">{card.cmc}</b> · {card.types.join(' ')} {card.keywords.length ? '· ' + card.keywords.join(', ') : ''}
               </div>

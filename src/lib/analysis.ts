@@ -292,7 +292,7 @@ export function hordeDifficulty(st: DeckStats, s: Settings) {
  * (the average of the labeled decks the model was tuned on). Dividing by these
  * puts the four axes on equal footing before they're turned into shares.
  */
-export const AXIS_BASELINE: Record<Axis, number> = { atk: 1, sup: 1, ctl: 1, def: 1 };
+export const AXIS_BASELINE: Record<Axis, number> = { atk: 10, sup: 6.7, ctl: 5, def: 13 };
 
 /** Split 100 points across the axes in proportion to v (largest-remainder rounding, so they add to exactly 100). */
 function toHundred(v: Record<Axis, number>): Record<Axis, number> {

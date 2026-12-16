@@ -25,6 +25,10 @@ export interface Card {
   colorIdentity: string[];
   imageSmall?: string;
   imageNormal?: string;
+  /** just the illustration (Scryfall art_crop), for drawing the card in a text frame */
+  imageArt?: string;
+  /** imageNormal is a whole card picture: show only its art box in the frame */
+  cropArt?: boolean;
   scryfallUri?: string;
   isCustom: boolean;
   isToken?: boolean;

@@ -135,3 +135,33 @@ export function cleanDeckNotes<T extends { notes?: string }>(d: T): T {
   const notes = d.notes.replace(/^\s*Imported from https?:\/\/\S+\s*$/gm, '').trim();
   return { ...d, notes: notes || undefined };
 }
+
+/** Scryfall card image URL → the same card's art-only crop. */
+export function toArtCrop(url?: string): string | undefined {
+  if (!url) return undefined;
+  const m = url.match(/^(https:\/\/cards\.scryfall\.io)\/(small|normal|large|png|border_crop)\/(.*)$/);
+  if (!m) return undefined;
+  return `${m[1]}/art_crop/${m[3].replace(/\.png(\?|$)/, '.jpg$1')}`;
+}
+
+/**
+ * What to draw in a text-framed card's art box:
+ *  - an uploaded/art-only image as is
+ *  - a whole-card picture: Scryfall's own art crop if we can find it, else crop the frame's art box
+ */
+export function artFor(c: Pick<Card, 'imageArt' | 'imageNormal' | 'cropArt'>): { src?: string; crop: boolean } {
+  if (c.imageArt) return { src: c.imageArt, crop: false };
+  const sf = toArtCrop(c.imageNormal);
+  if (sf) return { src: sf, crop: false };
+  return { src: c.imageNormal, crop: !!c.cropArt };
+}
+
+/**
+ * Show the card as a picture (Scryfall scan or a full-card image you uploaded)?
+ * Cards you've edited are drawn in the text frame instead, so your changes show,
+ * unless you uploaded your own whole-card picture on purpose.
+ */
+export function showsScan(c: Pick<Card, 'imageSmall' | 'edited'>): boolean {
+  if (!c.imageSmall) return false;
+  return !(c.edited && c.imageSmall.includes('cards.scryfall.io'));
+}
