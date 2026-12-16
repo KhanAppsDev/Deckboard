@@ -43,6 +43,9 @@ interface Store {
   /** set when viewing someone else's shared board (?u=…): everything is read-only */
   viewer: (ViewerState & { uid: string }) | null;
   readOnly: boolean;
+  /** owner previewing what visitors see (read-only, own data) */
+  preview: boolean;
+  setPreview: (on: boolean) => void;
   createDeck: (name: string, kind: DeckKind, list: string) => Promise<Deck>;
   updateDeckList: (id: string, list: string) => Promise<void>;
   patchDeck: (id: string, patch: Partial<Deck>) => void;
@@ -95,7 +98,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   dbRef.current = db;
   const [viewUid] = useState(() => new URLSearchParams(location.search).get('u'));
   const [viewer, setViewer] = useState<(ViewerState & { uid: string }) | null>(viewUid ? { uid: viewUid, status: 'loading' } : null);
-  const readOnly = !!viewUid;
+  const [preview, setPreview] = useState(() => new URLSearchParams(location.search).has('preview'));
+  const readOnly = !!viewUid || preview;
 
   // shared board: stream the owner's data, never touch this browser's own decks
   useEffect(() => {
@@ -172,11 +176,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const mutate = useCallback(
     (fn: (d: DB) => DB) => {
-      if (viewUid) return; // read-only view of someone else's board
+      if (viewUid || preview) return; // read-only
       setDb((d) => fn(d));
     },
-    [viewUid],
+    [viewUid, preview],
   );
+
+  // horde decks have no commander: move any commander lines (from imports) into the deck
+  useEffect(() => {
+    if (viewUid || !ready) return;
+    if (!db.decks.some((d) => d.kind === 'horde' && d.entries.some((e) => e.section === 'commander'))) return;
+    setDb((cur) => ({
+      ...cur,
+      decks: cur.decks.map((d) =>
+        d.kind === 'horde' && d.entries.some((e) => e.section === 'commander')
+          ? { ...d, entries: mergeEntries(d.entries.map((e) => (e.section === 'commander' ? { ...e, section: 'main' as const } : e))), updatedAt: Date.now() }
+          : d,
+      ),
+    }));
+  }, [db.decks, viewUid, ready]);
   const cloud = useCloudSync(db, mutate, ready && !viewUid);
 
   /**
@@ -473,7 +491,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const scores = useMemo(() => scaledScores(stats, db.decks, db.settings), [stats, db.decks, db.settings]);
 
   const value: Store = {
-    db, ready, stats, scores, fileName: fh?.name ?? null, saveState, cloud, viewer, readOnly,
+    db, ready, stats, scores, fileName: fh?.name ?? null, saveState, cloud, viewer, readOnly, preview, setPreview,
     createDeck, updateDeckList, patchDeck, deleteDeck, duplicateDeck, moveDeck, upsertCard, deleteCard, setOverride, revertCard,
     updateSettings, refreshCards, replaceDB, linkFile, openFile, regrantFile, unlinkFile,
   };

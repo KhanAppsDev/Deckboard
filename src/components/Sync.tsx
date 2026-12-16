@@ -12,7 +12,7 @@ const STATUS: Record<string, { label: string; color: string }> = {
 };
 
 export function SyncButton() {
-  const { cloud } = useStore();
+  const { cloud, setPreview } = useStore();
   if (!cloud.authReady) return null;
   if (!cloud.user) {
     return (
@@ -64,6 +64,9 @@ export function SyncButton() {
               Copy share link
             </DM.Item>
           )}
+          <DM.Item onSelect={() => setPreview(true)} className="mt-1 px-2 py-1.5 rounded-sm outline-none cursor-default data-[highlighted]:bg-raised text-center border border-line">
+            Preview as viewer
+          </DM.Item>
           <p className="text-mute text-[11px] mt-1.5">Viewers can browse, filter and open cards, but can't change anything.</p>
           <DM.Separator className="h-px bg-line my-2" />
           <DM.Item onSelect={cloud.signOut} className="px-2 py-1.5 rounded-sm outline-none cursor-default data-[highlighted]:bg-raised">
@@ -76,7 +79,15 @@ export function SyncButton() {
 }
 
 export function ViewerBadge() {
-  const { viewer } = useStore();
+  const { viewer, preview, setPreview } = useStore();
+  if (preview && !viewer) {
+    return (
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="chip text-ink" style={{ borderColor: 'var(--accent)' }}>Preview: what viewers see</span>
+        <button className="btn btn-primary shrink-0" onClick={() => setPreview(false)}>Exit preview</button>
+      </div>
+    );
+  }
   if (!viewer || viewer.status !== 'ok') return null;
   return (
     <div className="flex items-center gap-2 min-w-0">

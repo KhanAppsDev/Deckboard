@@ -52,8 +52,8 @@ export function Board({ decks, view, group, order, pred, hideNonMatch }: BoardPr
     );
   }
   return (
-    <div className="flex-1 overflow-auto snap-x snap-mandatory md:snap-none scroll-px-3">
-      <div className="flex gap-3 p-3 items-start min-w-min">
+    <div className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden snap-x snap-mandatory md:snap-none scroll-px-3">
+      <div className="flex gap-3 p-3 h-full items-start min-w-min">
         {decks.map((d) => (
           <DeckColumn key={d.id} deck={d} view={view} group={view === 'curve' ? 'mv' : group} order={order} pred={pred} hideNonMatch={hideNonMatch} />
         ))}
@@ -84,12 +84,15 @@ const DeckColumn = memo(function DeckColumn({ deck, view, group, order, pred, hi
   const click = (r: Row) => (r.card.typeLine === 'Unknown' ? !readOnly && editCustom(r.card, r.entry.key) : openCard(r.card.key, deck.id));
 
   return (
-    <section className="shrink-0 snap-start rounded-md border border-line bg-surface flex flex-col" style={{ width: `min(${colWidth(view)}px, calc(100vw - 44px))` }}>
+    <section
+      className="shrink-0 snap-start rounded-md border border-line bg-surface flex flex-col max-h-full overflow-hidden"
+      style={{ width: `min(${colWidth(view)}px, calc(100vw - 44px))`, ...(deck.kind === 'horde' ? deckTint(st) : {}) }}
+    >
       <DeckHeader deck={deck} st={st} sc={sc} matchCount={matchCount} view={view} />
-      <div className="px-1.5 pb-2">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-1.5 pb-2">
         {groups.map((g) => (
           <div key={g.key} className="mt-2">
-            <div className="flex items-center justify-between px-1.5 h-6 rounded-sm bg-raised text-[11.5px]">
+            <div className="flex items-center justify-between px-1.5 h-6 rounded-sm bg-black/25 text-[11.5px]">
               <span className="font-semibold">{g.key}</span>
               <span className="font-mono text-mute">{g.count}</span>
             </div>
@@ -162,7 +165,7 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
   const { patchDeck, deleteDeck, duplicateDeck, moveDeck, readOnly } = useStore();
   const isHorde = deck.kind === 'horde';
   return (
-    <header className="p-2.5 border-b border-line sticky top-0 z-10 bg-surface rounded-t-md">
+    <header className="shrink-0 p-2.5 border-b border-line rounded-t-md">
       <div className="flex items-start gap-1">
         <button className="flex-1 min-w-0 text-left" onClick={() => openDeck(deck.id)} title="Open deck analysis">
           <h3 className="font-display text-[16px] font-semibold leading-tight truncate hover:text-accent">{deck.name}</h3>
@@ -241,4 +244,21 @@ function DeckHeader({ deck, st, sc, matchCount, view }: { deck: Deck; st: DeckSt
       </div>
     </header>
   );
+}
+
+/**
+ * A subtle background in the deck's main color(s), from its mana symbols:
+ * mostly green → green, mostly black → purple. Two strong colors blend top to bottom.
+ */
+export function deckTint(st: DeckStats): React.CSSProperties {
+  const pips = (['W', 'U', 'B', 'R', 'G'] as const).map((c) => [c, st.colors[c] ?? 0] as const).sort((a, b) => b[1] - a[1]);
+  const total = pips.reduce((s, [, n]) => s + n, 0);
+  if (!total || pips[0][1] / total < 0.25) return {};
+  const mix = (c: string, pct: number) => `color-mix(in srgb, var(--t${c}) ${pct}%, var(--surface))`;
+  const [first, second] = pips;
+  const two = second[1] >= first[1] * 0.6;
+  return {
+    background: `linear-gradient(180deg, ${mix(first[0], 16)} 0%, ${mix(two ? second[0] : first[0], two ? 14 : 7)} 100%)`,
+    borderColor: mix(first[0], 35),
+  };
 }

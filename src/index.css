@@ -28,6 +28,13 @@
   --mM: #d4b03f;
   --mC: #8f9aa3;
   --mL: #a07a52;
+
+  /* deck background tints (more saturated than the stripes, used at low strength) */
+  --tW: #e8d9a0;
+  --tU: #3a7fd6;
+  --tB: #8a4fc4;
+  --tR: #e0452c;
+  --tG: #3faa58;
 }
 
 html, body, #root { height: 100%; }
