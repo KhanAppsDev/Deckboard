@@ -71,3 +71,11 @@ export function teamJob(cards: Card[], axis: Axis): { job: Job; n: number } | nu
   const top = jobsOf(cards, axis)[0];
   return top && top.n >= 3 ? top : null;
 }
+
+/** The deck's main job, plus a second one when it does that nearly as much (within 25%). */
+export function teamJobs(cards: Card[], axis: Axis): { job: Job; n: number }[] {
+  const all = jobsOf(cards, axis).filter((x) => x.n >= 3);
+  if (!all.length) return [];
+  const w = (x: { job: Job; n: number }) => x.n * (x.job.weight ?? 1);
+  return all.slice(0, 2).filter((x, i) => i === 0 || w(x) >= 0.75 * w(all[0]));
+}

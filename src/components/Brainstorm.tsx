@@ -7,7 +7,7 @@ import { type Session, brainstorm, buildHorde, parseColors, CLASSES, CONCEPTS, t
 import { ManaCost, CardTile, hoverProps } from './bits';
 import { deckRole } from '../lib/analysis';
 import { ROLE_INFO } from '../lib/roles';
-import { JOBS, teamJob } from '../lib/jobs';
+import { JOBS, teamJobs } from '../lib/jobs';
 import { AXIS_FULL } from '../lib/types';
 
 const ROLES: Axis[] = ['atk', 'sup', 'ctl', 'def'];
@@ -42,7 +42,7 @@ export function BrainstormView() {
 
   /** your decks whose main role is r and whose main job in it is this one */
   const jobDecks = (r: Axis, id: string) =>
-    db.decks.filter((d) => d.kind === 'player' && scores.get(d.id) && deckRole(scores.get(d.id)!).primary === r && teamJob(d.entries.map((e) => db.cards[e.key]).filter(Boolean), r)?.job.id === id).map((d) => d.name);
+    db.decks.filter((d) => d.kind === 'player' && scores.get(d.id) && deckRole(scores.get(d.id)!).primary === r && teamJobs(d.entries.map((e) => db.cards[e.key]).filter(Boolean), r).some((x) => x.job.id === id)).map((d) => d.name);
   const say = (l: string) => setLog((x) => [...x, l]);
   /** keep: continue the current run (More ideas) instead of cancelling it and starting over */
   async function go(fn: (signal: AbortSignal) => Promise<void>, keep = false) {

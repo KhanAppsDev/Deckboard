@@ -4,7 +4,7 @@
  * horde decks around a race (Goblin, Zombie…). Ideas are scored with the same role and
  * difficulty model as your real decks, and never repeat a type + colors already in your pool.
  */
-import { teamJob } from './jobs';
+import { teamJobs } from './jobs';
 import type { Axis, Card, DB, Deck, Settings } from './types';
 import { AXES } from './types';
 import { fromScryfall } from './scryfall';
@@ -549,11 +549,12 @@ export async function brainstorm(
         fit: best.fit,
         angle,
         job: (() => {
-          const j = teamJob(all.map((p) => p.card), role);
-          if (!j) return undefined;
+          const js = teamJobs(all.map((p) => p.card), role);
+          if (!js.length) return undefined;
+          const j = js[0];
           // does one of your decks already do this job in this role?
-          const fresh = !db.decks.some((d) => d.kind === 'player' && teamJob(d.entries.map((e) => db.cards[e.key]).filter(Boolean), role)?.job.id === j.job.id);
-          return { label: j.job.label, line: j.job.line, n: j.n, fresh };
+          const fresh = !db.decks.some((d) => d.kind === 'player' && teamJobs(d.entries.map((e) => db.cards[e.key]).filter(Boolean), role).some((x) => x.job.id === j.job.id));
+          return { label: js.map((x) => x.job.label).join(', and also '), line: j.job.line, n: j.n, fresh };
         })(),
         twist: th.twist,
         lab: th.lab,
