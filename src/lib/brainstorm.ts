@@ -79,6 +79,9 @@ async function searchT(q: string, pages = 1, signal?: AbortSignal): Promise<{ ca
   // the site's weekly copy of Scryfall answers most searches without asking Scryfall at all
   const local = await localSearch(q, pages);
   if (local) return local;
+  // art and oracle tags aren't in bulk data: answer without them unless that leaves almost nothing
+  const loose = await localSearch(q, pages, true);
+  if (loose && loose.total >= 5) return loose;
   try {
     return await liveSearch(q, pages, signal);
   } catch (e: any) {
@@ -173,14 +176,19 @@ export function manaBase(colors: string, th: Theme, pool: Card[]): Land[] {
   const lands: Land[] = synergy.map((c) => ({ name: c.name, qty: 1, card: c, why: fits(c) }));
   let basics = 18 - lands.length;
   if (cs.length >= 3) {
-    // fixing: lands that make two or more of the colors, the ones that make all of them first
-    const fixing = ok
-      .filter((c) => !synergy.includes(c))
-      .map((c) => ({ c, n: [...landColors(c)].filter((x) => cs.includes(x)).length }))
-      .filter((x) => x.n >= 2)
-      .sort((a, b) => b.n - a.n)
-      .slice(0, 6)
-      .map((x) => x.c);
+    // fixing: real duals and tri-lands in exactly these colors first (one dual per color pair), any-color lands last
+    const cands = ok.filter((c) => !synergy.includes(c)).map((c) => ({ c, made: [...landColors(c)] }));
+    const exact = cands.filter((x) => x.made.length >= 2 && x.made.every((m) => cs.includes(m)));
+    const tri = exact.filter((x) => x.made.length >= 3).slice(0, 2);
+    const pairs = cs.flatMap((a, i) => cs.slice(i + 1).map((b) => [a, b]));
+    const duals: typeof cands = [];
+    for (let round = 0; round < 3; round++)
+      for (const [a, b] of pairs) {
+        const d = exact.find((x) => x.made.length === 2 && x.made.includes(a) && x.made.includes(b) && !duals.includes(x));
+        if (d && duals.filter((x) => x.made.includes(a) && x.made.includes(b)).length === round) duals.push(d);
+      }
+    const anyColor = cands.filter((x) => x.made.length >= 3 && !exact.includes(x));
+    const fixing = [...tri, ...duals.slice(0, 6 - tri.length), ...anyColor].slice(0, 6).map((x) => x.c);
     lands.push(...fixing.map((c) => ({ name: c.name, qty: 1, card: c, why: `makes ${[...landColors(c)].filter((x) => cs.includes(x)).join('')}` })));
     basics = 18 - lands.length;
   }
