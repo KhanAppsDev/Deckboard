@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Axis, DeckKind } from '../lib/types';
 import { AXES } from '../lib/types';
 import { useStore } from '../lib/store';
@@ -28,6 +28,9 @@ export function BrainstormView() {
   const [gallery, setGallery] = useState(false);
   const [gq, setGq] = useState('');
   const [typeColors, setTypeColors] = useState<string[]>([]);
+  /** a new search (not "More ideas") scrolls to its results when it finishes */
+  const scrollNext = useRef(false);
+  const results = useRef<HTMLDivElement>(null);
   const [gAll, setGAll] = useState(false);
   const [cls, setCls] = useState('');
   const [log, setLog] = useState<string[]>([]);
@@ -45,6 +48,12 @@ export function BrainstormView() {
   /** your decks whose main role is r and whose main job in it is this one */
   const jobDecks = (r: Axis, id: string) =>
     db.decks.filter((d) => d.kind === 'player' && scores.get(d.id) && deckRole(scores.get(d.id)!).primary === r && teamJobs(d.entries.map((e) => db.cards[e.key]).filter(Boolean), r).some((x) => x.job.id === id)).map((d) => d.name);
+  useEffect(() => {
+    if (busy || !scrollNext.current) return;
+    if (!(ideas?.length || explore)) return;
+    scrollNext.current = false;
+    requestAnimationFrame(() => results.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }, [busy, ideas, explore]);
   const say = (l: string) => setLog((x) => [...x, l]);
   /** keep: continue the current run (More ideas) instead of cancelling it and starting over */
   async function go(fn: (signal: AbortSignal) => Promise<void>, keep = false) {
@@ -67,6 +76,7 @@ export function BrainstormView() {
   }
   const runColors = (k = kind, cs = colorKey(colors), g: Goal = k === 'player' ? role : tier, only?: Theme) =>
     go(async (signal) => {
+      scrollNext.current = true;
       setIdeas(null);
       sess.current = null;
       const r = await brainstorm({ kind: k, colors: cs, goal: g, db, settings: db.settings, only, style }, say, signal);
@@ -85,6 +95,7 @@ export function BrainstormView() {
   };
   const runClass = (text = cls) =>
     go(async (signal) => {
+      scrollNext.current = true;
       setExplore(null);
       // colors picked with the buttons count as typed ("cats" + G W = "cats gw")
       if (typeColors.length && !parseColors(text).colors) text = `${text} ${typeColors.join('').toLowerCase()}`;
@@ -304,6 +315,7 @@ export function BrainstormView() {
           </ol>
         )}
         {err && <p className="mt-4" style={{ color: 'var(--atk)' }}>{err}</p>}
+        <div ref={results} className="scroll-mt-3" />
 
         {mode === 'colors' && ideas && (
           <div className="mt-5 grid gap-4">
