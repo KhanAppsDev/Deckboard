@@ -4,12 +4,13 @@
  * horde decks around a race (Goblin, Zombie…). Ideas are scored with the same role and
  * difficulty model as your real decks, and never repeat a type + colors already in your pool.
  */
-import { teamJobs } from './jobs';
+import { teamJobs, JOB_BY_ID } from './jobs';
+import { ART, CLASS_HOME, ELEMENTS as FLAVORS, OTAG } from './homecolors';
 import type { Axis, Card, DB, Deck, Settings } from './types';
 import { AXES } from './types';
 import { fromScryfall } from './scryfall';
 import { INVENTED, CLASS_EXTRA, DESIGN_LAB, ELEMENTS, ELEMENT_CLASS } from './classes';
-import { autoTags, deckStats, hordeDifficulty, scaledScores, TAG_BY_ID, HORDE_TIERS } from './analysis';
+import { hasEvasion, autoTags, deckStats, hordeDifficulty, scaledScores, TAG_BY_ID, HORDE_TIERS } from './analysis';
 
 const API = 'https://api.scryfall.com';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -125,6 +126,42 @@ export function rolesOf(cards: Card[], settings: Settings, commander?: Card): { 
 
 /* ---------------- ideas ---------------- */
 
+const COLOR_WORD: Record<string, string> = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+
+export interface Find {
+  label: string;
+  q: string;
+  /** what kind of search it is, so you learn the syntax */
+  kind: 'mechanic' | 'type' | 'otag' | 'art';
+}
+
+/** Scryfall oracle tags (otag:) that find each team job */
+export const JOB_OTAGS: Record<string, string[]> = {
+  swarm: ['token-generator'], wall: ['wall'], everyone: ['token-generator'], deter: ['stax'], keep: ['protection-granter'],
+  whittle: ['repeatable-removal', 'pinger'], threats: ['removal'], burn: ['burn'], wipe: ['board-wipe', 'sweeper'], lock: ['tapper', 'bounce', 'counterspell'],
+  evasive: ['evasion'], big: ['pump', 'anthem'], wide: ['token-generator'], direct: ['burn', 'drain', 'mill'], fast: ['haste-granter', 'extra-combat'],
+  life: ['lifegain', 'gain-life'], cards: ['draw', 'card-advantage', 'tutor'], mana: ['ramp', 'mana-rock', 'cost-reducer'], shield: ['fog', 'protection-granter'], revive: ['recursion', 'reanimation'],
+};
+
+/** The searches that find more of this deck: its mechanic, its type, its team job, and art that fits its flavor and colors. */
+export function findMore(th: Theme, colors: string, jobIds: string[]): Find[] {
+  const id = colors ? ` id<=${colors.toLowerCase()}` : '';
+  const out: Find[] = [];
+  if (th.invented && th.extra) out.push({ kind: 'mechanic', label: `More cards with the ${th.name} mechanic`, q: `(${th.extra})${id}` });
+  const types = specific(th).length ? specific(th) : th.invented ? [] : th.types;
+  if (types.length) out.push({ kind: 'type', label: `Every ${types.join(' or ')} in your colors`, q: `(${types.map((t) => `t:${t.toLowerCase()}`).join(' or ')})${id}` });
+  for (const j of jobIds)
+    for (const o of JOB_OTAGS[j] ?? [])
+      if (!Object.keys(OTAG).length || OTAG[o]) out.push({ kind: 'otag', label: `${JOB_BY_ID[j]?.label ?? j}: cards tagged ${o.replace(/-/g, ' ')}`, q: `otag:${o}${id}` });
+  // art: the class's own tags first, then elements that live in these colors
+  const own = (th.art ?? []).filter((a) => !Object.keys(ART).length || (ART[a]?.n ?? 0) > 0);
+  for (const a of own.slice(0, 3)) out.push({ kind: 'art', label: `Art that looks like ${a.replace(/-/g, ' ')}`, q: `art:${a}${id}` });
+  const cs = colors.toUpperCase().split('');
+  const els = FLAVORS.filter((e) => e.home && cs.some((c) => e.home[0] === c) && !own.includes(e.name)).slice(0, 4);
+  if (els.length) out.push({ kind: 'art', label: `Elements at home in these colors: ${els.map((e) => e.name).join(', ')}`, q: `(${els.map((e) => `art:${e.name}`).join(' or ')})${id}` });
+  return out;
+}
+
 export interface Idea {
   type: string;
   colors: string;
@@ -145,6 +182,10 @@ export interface Idea {
   theme?: Theme;
   /** the mechanic that makes this deck play differently */
   angle?: string;
+  /** Scryfall searches to find the rest of the deck yourself */
+  find?: Find[];
+  /** an invented class's home colors (WUBRG letters) */
+  home?: string;
   /** what the deck does for the team within its role */
   job?: { label: string; line: string; n: number; fresh: boolean };
   /** an out-of-the-box mechanic idea for this class */
@@ -228,7 +269,7 @@ export function isMember(c: Card, th: Theme): boolean {
   return words.some((w) => c.oracle.toLowerCase().includes(w.toLowerCase()));
 }
 
-/** Share of these cards (0-1) that earn points in the role: by tags, or for DPS/Tank by being a real body. */
+/** Share of these cards (0-1) that earn points in the role: by tags, or for Attacker/Defender by being a real body. */
 export function roleFit(cards: Card[], role: Axis): number {
   if (!cards.length) return 0;
   const hits = cards.filter((c) => {
@@ -423,7 +464,9 @@ export async function brainstorm(
       const n = members.get(th.name)?.length ?? 0;
       if (!th.invented) return n >= 5 || (mentions.get(th.name) ?? 0) > 0;
       // invented classes must suit the role, have real members in these colors, and those members must actually do the role
-      return (!th.roles || th.roles.includes(role)) && n >= 5 && roleFit(members.get(th.name)!, role) >= 0.15;
+      const home = CLASS_HOME[th.name] ?? '';
+      const offHome = !!home && !cs.some((c) => home.includes(c.toUpperCase()));
+      return (!th.roles || th.roles.includes(role)) && n >= (offHome ? 8 : 5) && roleFit(members.get(th.name)!, role) >= 0.15;
     });
     const legendsFor = (th: Theme) =>
       legends
@@ -456,7 +499,10 @@ export async function brainstorm(
       const ang = th.invented ? null : angleOf(m)?.label;
       // does this theme's own cards do the role? (a Farmer pool has no crowd control in it)
       const fit = roleFit(m, role);
-      return Math.min(25, m.length) + bestSolo * 0.6 + (ls.length ? 10 : 0) + 12 / (1 + (mentions.get(th.name) ?? 0)) + 12 * balanceOf(m) + 40 * fit + (pool.some((p) => p.type === th.name.toLowerCase()) ? -6 : 4) + (ang && !usedAngles.has(ang) ? 5 : 0);
+      // invented classes have home colors (where Magic puts their mechanic and art); off-home they need to earn it
+      const home = th.invented ? CLASS_HOME[th.name] ?? '' : '';
+      const homeFit = !home ? 0 : cs.some((c) => home.includes(c.toUpperCase())) ? 8 : -12;
+      return homeFit + Math.min(25, m.length) + bestSolo * 0.6 + (ls.length ? 10 : 0) + 12 / (1 + (mentions.get(th.name) ?? 0)) + 12 * balanceOf(m) + 40 * fit + (pool.some((p) => p.type === th.name.toLowerCase()) ? -6 : 4) + (ang && !usedAngles.has(ang) ? 5 : 0);
     };
     const ranked = usable.sort((a, b) => pre(b) - pre(a));
     // always leave room for an invented class or two: the unusual ideas
@@ -513,6 +559,8 @@ export async function brainstorm(
       }
       if (!best) return null;
       const all = [...picks, ...spellPicks];
+      // shown: about 16 to start from (12 creatures, 4 spells); the rest of the deck is yours to find
+      const shown = [...pickBalanced(picks.map((p) => p.card), colors, 12), ...pickBalanced(spellPicks.map((p) => p.card), colors, 4)];
       const swaps = Object.fromEntries(all.filter((p) => p.swap).map((p) => [p.card.name, p.swap!]));
       // the deck's mechanical angle: the invented class's own, or what the real class's cards share
       const found = angleOf(bodies);
@@ -527,6 +575,9 @@ export async function brainstorm(
         if (off.length) yours.push(`Retype ${off.length} creature${off.length === 1 ? " that already does" : "s that already do"} the mechanic (${off.slice(0, 3).map((c) => c.name).join(', ')}${off.length > 3 ? '…' : ''}) as ${th.types[0]}s, so the deck reads as one class.`);
       }
       if (th.invented && !best.l.tribal) yours.push(`Rewrite ${best.l.cmd.name}'s text around the angle (${(th.angle ?? '').toLowerCase()}) and call the deck ${theme}.`);
+      const home = th.invented ? CLASS_HOME[th.name] : '';
+      if (home && !cs.some((c) => home.includes(c.toUpperCase())))
+        yours.push(`${theme}s live in ${home.split('').map((c) => COLOR_WORD[c]).join(' and ')} in Magic. Here, reflavor them for your colors, or color-swap a few of the best ${home.split('').map((c) => COLOR_WORD[c]).join('/')} ones in.`);
       if (th.invented && th.art?.length) yours.push(`For art, look for: ${th.art.join(', ').replace(/-/g, ' ')}.`);
       if (!th.invented && found) {
         const idea = bridgeFor(all.map((p) => p.card), theme, found.label);
@@ -541,13 +592,15 @@ export async function brainstorm(
         closeLegend: best.l.close,
         similarLegend: similar,
         others: [...new Map(ls.filter((o) => o.cmd.name !== best!.l.cmd.name).map((o) => [o.cmd.name, o.cmd])).values()].slice(0, 3),
-        cards: all.map((p) => p.card),
+        cards: shown.map((p) => p.card),
         swaps,
         members: bodies.length,
         total,
         shares: best.shares,
         fit: best.fit,
         angle,
+        home: th.invented ? CLASS_HOME[th.name] : undefined,
+        find: findMore(th, colors, teamJobs(all.map((p) => p.card), role).map((x) => x.job.id)),
         job: (() => {
           const js = teamJobs(all.map((p) => p.card), role);
           if (!js.length) return undefined;
@@ -589,6 +642,8 @@ export async function brainstorm(
       .sort((a, b) => Math.min(30, b[1].length) * (0.4 + spread(b[1])) - Math.min(30, a[1].length) * (0.4 + spread(a[1])))
       .slice(0, 10);
     say(`Races with enough cards: ${list.map(([t]) => plural(t)).join(', ')}`);
+    // mechanics your hordes already lean on: a new horde should play differently
+    const hordeAngles = new Set(db.decks.filter((d) => d.kind === 'horde').map((d) => angleOf(d.entries.map((e) => db.cards[e.key]).filter((c) => c && c.types.includes('Creature') && !c.types.includes('Token')))?.label).filter(Boolean) as string[]);
     say('Gathering spells that hit everyone and need no choices');
     const general = (await search(`-t:creature -t:land id<=${idq} (o:"all creatures" or o:"each creature" or o:"each player" or o:"each opponent" or o:"creatures you control")`, 2, signal)).map(fromScryfall).filter(noChoices);
     return session(list.map(([race, cs]) => () => buildRace(race, cs)), say, signal);
@@ -601,6 +656,7 @@ export async function brainstorm(
       const themed = (await search(`-t:creature -t:land id<=${idq} (o:"${race}" or o:"${plural(race)}" or art:"${race.toLowerCase()}")`, 2, signal)).map(fromScryfall).filter(noChoices);
       const kit: HordeKit = { race, colors, tokens, creatures: cs, spells: [...themed, ...general.filter((g) => !themed.some((t) => t.name === g.name))] };
       const built = buildHorde(kit, tier, settings);
+      const trick = angleOf(cs);
       return {
         type: race,
         colors,
@@ -610,7 +666,15 @@ export async function brainstorm(
         horde: built.horde,
         kit,
         built,
-        fit: 100 - 20 * Math.abs(built.horde.score - TIER_TARGET[tier]) + Math.min(15, cs.length) + Math.min(10, themed.length * 2) + 25 * spread(cs) - (built.horde.tier === tier ? 0 : 40),
+        fit: 100 - 20 * Math.abs(built.horde.score - TIER_TARGET[tier]) + Math.min(15, cs.length) + Math.min(10, themed.length * 2) + 25 * spread(cs) - (built.horde.tier === tier ? 0 : 40) + 3 * Math.min(4, tokens.length) + (trick && !hordeAngles.has(trick.label) ? 6 : 0) + (hordeBoss(kit) ? 4 : 0),
+        angle: trick ? `${plural(race)} built around ${trick.label} (${Math.round(trick.share * 100)}% of them)` : undefined,
+        find: [
+          { kind: 'type', label: `Every ${race} token`, q: `t:token t:${race.toLowerCase()}` },
+          { kind: 'type', label: `Every ${race} in your colors`, q: `t:${race.toLowerCase()} id<=${idq}` },
+          { kind: 'mechanic', label: `Spells that name ${plural(race)} (the horde can cast them on autopilot if they have no targets)`, q: `-t:creature -t:land o:${race.toLowerCase()} id<=${idq}` },
+          { kind: 'otag', label: 'Anthems: the easiest way to make any horde harder', q: `otag:anthem -t:creature id<=${idq}` },
+          { kind: 'art', label: `Art with ${plural(race).toLowerCase()} in it`, q: `art:${race.toLowerCase()} -t:creature id<=${idq}` },
+        ],
         why: [`${cs.length} ${colorName(colors)} ${plural(race)}`, ...(want.length > 1 ? [colorSplit([...built.creatures, ...built.spells], colors)] : []), `${tokens.length} ${race} token${tokens.length === 1 ? '' : 's'} to pick from`, `${themed.length} on-theme spells (text or art)`],
         tweaks: built.horde.tier !== tier ? [`Its tokens can't quite reach ${tier}: it plays ${built.horde.tier} at best.`] : [],
       };
@@ -690,7 +754,11 @@ export function buildHorde(kit: HordeKit, tier: Tier, settings: Settings): Built
     if (!x.card.supertypes.includes('Legendary') && x.qty < 4) (x.qty++, left--);
     if (i > 200) break;
   }
-  const spells: Built['spells'] = pickBalanced(kit.spells, kit.colors, 14).map((p) => ({ card: p.card, qty: 1, ...(p.swap ? { swap: p.swap } : {}) }));
+  // spells set the mood too: easy hordes get gentle spells, hard ones anthems, haste and burn
+  const byHeat = kit.spells.map((c, i) => ({ c, i, h: spellHeat(c) }));
+  const sign = tier === 'Easy' ? 1 : tier === 'Medium' ? 0 : -1;
+  const ranked = byHeat.sort((a, b) => sign * (a.h - b.h) || a.i - b.i).map((x) => x.c);
+  const spells: Built['spells'] = pickBalanced(tier === 'Brutal' ? ranked : ranked.filter((c) => tier === 'Easy' ? spellHeat(c) <= 1 : true), kit.colors, 14).map((p) => ({ card: p.card, qty: 1, ...(p.swap ? { swap: p.swap } : {}) }));
   let sl = 40 - creatures.reduce((s, x) => s + x.qty, 0) - spells.length;
   for (let i = 0; sl > 0 && spells.length && i < 100; i++) {
     const x = spells[i % spells.length];
@@ -721,6 +789,93 @@ export function buildHorde(kit: HordeKit, tier: Tier, settings: Settings): Built
   return { tokens: best?.tokens ?? [], creatures, spells, horde: best?.horde ?? hordeScoreOf(base, settings) };
 }
 
+const HOT = { pump: 2, haste: 2, 'extra-combat': 3, 'burn-face': 2, drain: 2, 'attack-trigger': 1, army: 2, evasion: 1, wipe: 1 } as Record<string, number>;
+const MILD = { lifegain: 1, draw: 1, ramp: 1, fog: 2, selection: 1 } as Record<string, number>;
+/** How much a horde spell turns up the pressure: anthems, haste, burn and extra combats are hot; healing, draws and fogs are mild. */
+export function spellHeat(c: Card): number {
+  const t = autoTags(c);
+  return t.reduce((s, id) => s + (HOT[id] ?? 0) - (MILD[id] ?? 0), 0);
+}
+const heatOf = (b: Built) => b.spells.reduce((s, x) => s + x.qty * Math.max(0, spellHeat(x.card)), 0);
+
+/** What changed between two builds of the same horde, in plain words. */
+export function hordeChanges(from: Built, to: Built, fromTier: Tier): string[] {
+  const out: string[] = [];
+  const tok = (b: Built) => b.tokens.map((x) => `${x.qty}× ${x.card.power}/${x.card.toughness}${x.card.keywords.length ? ' ' + x.card.keywords.join(', ').toLowerCase() : ''}`).join(' + ');
+  if (tok(from) !== tok(to)) out.push(`Tokens: ${tok(from)} → ${tok(to)}`);
+  const names = (xs: { card: Card }[]) => new Set(xs.map((x) => x.card.name));
+  const diff = (a: { card: Card }[], b: { card: Card }[]) => b.filter((x) => !names(a).has(x.card.name)).map((x) => x.card);
+  const inC = diff(from.creatures, to.creatures), outC = diff(to.creatures, from.creatures);
+  if (inC.length) out.push(`In: ${inC.slice(0, 5).map((c) => `${c.name} (${c.power}/${c.toughness})`).join(', ')}${inC.length > 5 ? '…' : ''}`);
+  if (outC.length) out.push(`Out: ${outC.slice(0, 5).map((c) => `${c.name} (${c.power}/${c.toughness})`).join(', ')}${outC.length > 5 ? '…' : ''}`);
+  const inS = diff(from.spells, to.spells), outS = diff(to.spells, from.spells);
+  if (inS.length || outS.length) out.push(`Spells: ${inS.length ? '+ ' + inS.slice(0, 4).map((c) => c.name).join(', ') : ''}${inS.length && outS.length ? '; ' : ''}${outS.length ? '− ' + outS.slice(0, 4).map((c) => c.name).join(', ') : ''}`);
+  const dh = heatOf(to) - heatOf(from);
+  if (dh) out.push(`Spell pressure ${dh > 0 ? 'up' : 'down'} ${Math.abs(dh)} (anthems, haste, burn vs. gentler spells)`);
+  out.push(`Score ${from.horde.score.toFixed(2)} at ${fromTier} → ${to.horde.score.toFixed(2)}`);
+  return out;
+}
+
+export interface Lever { dir: 'harder' | 'easier'; text: string; delta: number }
+/** Small, concrete swaps that nudge this horde up or down, with how much each moves the score. */
+export function hordeLevers(b: Built, kit: HordeKit, settings: Settings): Lever[] {
+  const base = b.horde.score;
+  const parts = () => [...b.tokens, ...b.creatures, ...b.spells];
+  const score = (ps: { card: Card; qty: number }[]) => hordeScoreOf(ps, settings).score;
+  const out: Lever[] = [];
+  const used = new Set(b.creatures.map((x) => x.card.name));
+  const unused = kit.creatures.filter((c) => !used.has(c.name) && c.power != null);
+  const pw = (c: Card) => num(c.power) + 0.25 * num(c.toughness) + (hasEvasion(c) ? 2 : 0);
+  // creature swaps: weakest out for the strongest unused one, and the reverse
+  const nonLeg = b.creatures.filter((x) => !x.card.supertypes.includes('Legendary'));
+  const weakest = [...nonLeg].sort((a, c) => pw(a.card) - pw(c.card))[0];
+  const strongest = [...nonLeg].sort((a, c) => pw(c.card) - pw(a.card))[0];
+  const big = [...unused].sort((a, c) => pw(c) - pw(a))[0];
+  const small = [...unused].sort((a, c) => pw(a) - pw(c))[0];
+  const swap = (outX: { card: Card; qty: number }, inC: Card) => parts().map((x) => (x === outX ? { card: inC, qty: x.qty } : x));
+  if (weakest && big && pw(big) > pw(weakest.card)) out.push({ dir: 'harder', text: `Swap ${weakest.qty}× ${weakest.card.name} for ${weakest.qty}× ${big.name} (${big.power}/${big.toughness})`, delta: score(swap(weakest, big)) - base });
+  if (strongest && small && pw(small) < pw(strongest.card)) out.push({ dir: 'easier', text: `Swap ${strongest.qty}× ${strongest.card.name} for ${strongest.qty}× ${small.name} (${small.power}/${small.toughness})`, delta: score(swap(strongest, small)) - base });
+  // token swaps: move 10 tokens to the strongest or weakest token kind on offer
+  const tk = [...kit.tokens].filter((t) => t.power != null).sort((a, c) => pw(c) - pw(a));
+  const biggest = b.tokens.reduce((m, x) => (pw(x.card) > pw(m.card) ? x : m), b.tokens[0]);
+  const smallest = b.tokens.reduce((m, x) => (pw(x.card) < pw(m.card) ? x : m), b.tokens[0]);
+  const shift = (from: { card: Card; qty: number }, to: Card) => {
+    const n = Math.min(10, from.qty);
+    const ps = parts().map((x) => ({ card: x.card, qty: x === from ? x.qty - n : x.qty })).filter((x) => x.qty > 0);
+    const ex = ps.find((x) => x.card.name === to.name && x.card.power === to.power);
+    if (ex) ex.qty += n;
+    else ps.push({ card: to, qty: n });
+    return { ps, n };
+  };
+  if (smallest && tk[0] && pw(tk[0]) > pw(smallest.card)) {
+    const { ps, n } = shift(smallest, tk[0]);
+    out.push({ dir: 'harder', text: `Turn ${n} of the ${smallest.card.power}/${smallest.card.toughness} tokens into ${tk[0].power}/${tk[0].toughness} ${tk[0].name}${tk[0].keywords.length ? ' (' + tk[0].keywords.join(', ').toLowerCase() + ')' : ''}`, delta: score(ps) - base });
+  }
+  const weakT = tk[tk.length - 1];
+  if (biggest && weakT && pw(weakT) < pw(biggest.card)) {
+    const { ps, n } = shift(biggest, weakT);
+    out.push({ dir: 'easier', text: `Turn ${n} of the ${biggest.card.power}/${biggest.card.toughness} tokens into ${weakT.power}/${weakT.toughness} ${weakT.name}`, delta: score(ps) - base });
+  }
+  // spells: the score doesn't count them, but they change how the game feels
+  const inUse = new Set(b.spells.map((x) => x.card.name));
+  const hot = kit.spells.filter((c) => !inUse.has(c.name) && spellHeat(c) >= 2).sort((a, c) => spellHeat(c) - spellHeat(a))[0];
+  const hottest = [...b.spells].sort((a, c) => spellHeat(c.card) - spellHeat(a.card))[0];
+  if (hot) out.push({ dir: 'harder', text: `Add ${hot.name} (${autoTags(hot).filter((t) => HOT[t]).map((t) => TAG_BY_ID[t]?.label.toLowerCase()).join(', ')}) in place of a gentler spell`, delta: 0 });
+  if (hottest && spellHeat(hottest.card) >= 2) out.push({ dir: 'easier', text: `Cut ${hottest.card.name} (${autoTags(hottest.card).filter((t) => HOT[t]).map((t) => TAG_BY_ID[t]?.label.toLowerCase()).join(', ')})`, delta: 0 });
+  return out;
+}
+
+/** A legendary of the race to use as a boss, and how to bring it in at each difficulty. */
+export function hordeBoss(kit: HordeKit): Card | undefined {
+  return kit.creatures.filter((c) => c.supertypes.includes('Legendary')).sort((a, b) => num(b.power) + num(b.toughness) - num(a.power) - num(a.toughness))[0];
+}
+export const BOSS_RULE: Record<Tier, string> = {
+  Easy: 'Leave the boss out, or shuffle it into the bottom 20 cards.',
+  Medium: 'Shuffle the boss into the bottom half of the horde’s library.',
+  Hard: 'Shuffle the boss into the horde’s library; it can show up any time.',
+  Brutal: 'The boss starts on the battlefield. The horde wins if it’s still there on turn 10.',
+};
+
 function perms(a: number[]): number[][] {
   if (a.length <= 1) return [a];
   const out = new Map<string, number[]>();
@@ -729,7 +884,7 @@ function perms(a: number[]): number[][] {
 }
 const num = (v?: string) => (v && /^\d+$/.test(v) ? parseInt(v) : 0);
 
-export const roleWord = (a: Axis) => ({ atk: 'DPS', sup: 'Support', ctl: 'CC', def: 'Tank' })[a];
+export const roleWord = (a: Axis) => ({ atk: 'Attacker', sup: 'Support', ctl: 'CC', def: 'Defender' })[a];
 
 function topReasons(stats: ReturnType<typeof deckStats>, role: Axis, n: number): string[] {
   const c = stats.contrib[role] ?? {};

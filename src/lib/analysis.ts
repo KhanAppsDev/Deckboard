@@ -66,7 +66,7 @@ export function tokenMakes(o: string): { big: boolean; many: boolean }[] {
 }
 
 export const TAGS: TagDef[] = [
-  // Attacking (DPS): damage, mill and life loss all hurt a horde
+  // Attacker: damage, mill and life loss all hurt a horde
   { id: 'evasion', axis: 'atk', label: 'Evasive attacker', weight: 1.5, test: (c) => isCreature(c) && hasEvasion(c) },
   { id: 'beater', axis: 'atk', label: 'Big attacker', weight: 1, test: (c) => isCreature(c) && num(c.power) >= 4 },
   { id: 'pump', axis: 'atk', label: 'Pump / anthem', weight: 1, test: (_c, o) => /creatures you control get \+\d|(gets?|get) \+\d+\/\+\d+|double strike/.test(o) && !/-\d+\/-\d+/.test(o) },
@@ -107,8 +107,8 @@ export const TAGS: TagDef[] = [
   { id: 'tutor', axis: 'sup', label: 'Tutor', weight: 0.75, test: (_c, o) => /search your library for (a|an|up to)/.test(o) && !/land/.test(o) },
   { id: 'recursion', axis: 'sup', label: 'Recursion', weight: 0.75, test: (_c, o) => /return [^.]*from (your|a|their) graveyard|return (that card|it) to the battlefield|persist|undying/.test(o) },
 
-  // Defending (Tank): lots of blockers, or good ones
-  // tokens: small ones are expendable chump blockers (Tank); big ones are real attackers (DPS)
+  // Defender: lots of blockers, or good ones
+  // tokens: small ones are expendable chump blockers (Defender); big ones are real attackers (Attacker)
   { id: 'tokens', axis: 'def', label: 'Makes chump blockers', weight: 1.5, test: (_c, o) => tokenMakes(o).some((t) => !t.big) },
   { id: 'many-tokens', axis: 'def', label: 'Makes many chump blockers', weight: 1, test: (_c, o) => tokenMakes(o).some((t) => !t.big && t.many) },
   { id: 'army', axis: 'atk', label: 'Makes attacking tokens', weight: 2, test: (_c, o) => tokenMakes(o).some((t) => t.big) },
@@ -344,7 +344,7 @@ function toHundred(v: Record<Axis, number>): Record<Axis, number> {
   return out;
 }
 
-/** Each deck's profile: how its 100 points split across DPS / Support / Control / Tank. */
+/** Each deck's profile: how its 100 points split across Attacker / Support / CC / Defender. */
 export function scaledScores(stats: Map<string, DeckStats>, decks: Deck[], _settings: Settings): Map<string, Record<Axis, number>> {
   const out = new Map<string, Record<Axis, number>>();
   for (const d of decks) {
@@ -367,7 +367,7 @@ export function upgradeSettings<T extends Partial<Settings>>(st: T): T {
 /** Bump when the role tags change, so saved weights reset to the new defaults. */
 export const TAG_MODEL = 6;
 
-export const ROLE_NAME: Record<Axis, string> = { atk: 'DPS', sup: 'Support', ctl: 'CC', def: 'Tank' };
+export const ROLE_NAME: Record<Axis, string> = { atk: 'Attacker', sup: 'Support', ctl: 'CC', def: 'Defender' };
 
 /** A player deck's role from its four scores; two roles when they're close. */
 export function deckRole(sc: Record<Axis, number>): { primary: Axis; secondary?: Axis; label: string } {

@@ -17,8 +17,8 @@ export interface RoleInfo {
 
 export const ROLE_INFO: Record<Axis, RoleInfo> = {
   atk: {
-    name: 'DPS',
-    full: 'Damage dealer',
+    name: 'Attacker',
+    full: 'Deals the damage',
     line: 'Ends the horde fast. Damage is the plan.',
     traits: ['Attackers with real power, often evasive (flying, menace, trample) or with vigilance', 'Pump, anthems, equipment, double strike, extra combats', 'Burn and life loss aimed at the horde', 'Tokens with 3+ power count here, not as chump blockers'],
     shape: 'Fewer but better creatures; the spells push damage through.',
@@ -46,8 +46,8 @@ export const ROLE_INFO: Record<Axis, RoleInfo> = {
     examples: ['Wrath of God', 'Swords to Plowshares', 'Cyclonic Rift', 'Austere Command', 'Control Magic', 'Pestilence', 'Settle the Wreckage', 'Counterspell'],
   },
   def: {
-    name: 'Tank',
-    full: 'Soaks the hits',
+    name: 'Defender',
+    full: 'Holds the line',
     line: 'Soaks the hits so the table survives.',
     traits: ['High-toughness blockers, walls, reach', 'Team protection (indestructible, hexproof) and punishing attackers', 'Lots of small tokens to chump block'],
     shape: 'Creature-heavy: bodies on the board are the plan.',

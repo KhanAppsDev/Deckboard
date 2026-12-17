@@ -1,5 +1,5 @@
 /**
- * What a deck does for the team, inside its role. Three tanks can tank three ways:
+ * What a deck does for the team, inside its role. Three defenders can defend three ways:
  * lots of blockers (Soldier), really strong blockers (Sentinel), or blockers for everyone (Gardener).
  * A deck's job is whichever of these its cards do most.
  */
@@ -22,7 +22,7 @@ export interface Job {
 }
 
 export const JOBS: Job[] = [
-  // Tank
+  // Defender
   { id: 'swarm', axis: 'def', label: 'Makes lots of blockers', line: 'Chump blockers every turn, so the horde never gets through.', tags: ['tokens', 'many-tokens'] },
   { id: 'wall', axis: 'def', label: 'Makes really strong blockers', line: 'A few huge walls the horde bounces off.', tags: ['wall', 'tough', 'reach'] },
   { id: 'everyone', axis: 'def', label: 'Gives everyone blockers', line: 'Blockers for teammates too, so the whole table holds.', re: /(each player|each other player|target player|teammate|each of your teammates|that player)[^.]*creates?|creatures (your team controls|each player controls) get \+0/ },
@@ -34,7 +34,7 @@ export const JOBS: Job[] = [
   { id: 'burn', axis: 'ctl', label: 'Deals noncombat damage', line: 'Spells and abilities that damage creatures directly.', re: /deals? (\d+|x|that much) damage to (any target|target creature|each creature|target attacking|up to)/ },
   { id: 'wipe', axis: 'ctl', label: 'Clears the board', line: 'Wipes for when the horde floods the board.', tags: ['wipe'], weight: 0.6 },
   { id: 'lock', axis: 'ctl', label: 'Locks the horde down', line: 'Tapping, freezing, bouncing and countering.', tags: ['tapdown', 'bounce', 'counter'] },
-  // DPS
+  // Attacker
   { id: 'evasive', axis: 'atk', label: 'Hits where they can’t block', line: 'Fliers and unblockables that get through every turn.', tags: ['evasion'] },
   { id: 'big', axis: 'atk', label: 'Swings with huge bodies', line: 'Big creatures, pumps and gear.', tags: ['beater', 'pump', 'gear'] },
   { id: 'wide', axis: 'atk', label: 'Floods the board with attackers', line: 'Real attacking tokens, many at a time.', tags: ['army'] },

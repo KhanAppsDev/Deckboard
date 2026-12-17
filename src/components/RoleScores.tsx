@@ -4,7 +4,7 @@ import { AXES, AXIS_FULL, AXIS_LABEL } from '../lib/types';
 import { AXIS_BASELINE, BODY_W, POWER_W, TAG_BY_ID, TOUGH_W, type DeckStats } from '../lib/analysis';
 
 export const AXIS_COLOR: Record<Axis, string> = { atk: 'var(--atk)', sup: 'var(--sup)', ctl: 'var(--ctl)', def: 'var(--def)' };
-const SHORT: Record<Axis, string> = { atk: 'DPS', sup: 'SUP', ctl: 'CC', def: 'TNK' };
+const SHORT: Record<Axis, string> = { atk: 'ATK', sup: 'SUP', ctl: 'CC', def: 'DEF' };
 
 const STAT_LABEL: Record<string, string> = {
   __power: `Creature power (×${POWER_W} each)`,

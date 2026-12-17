@@ -291,7 +291,7 @@ export function RoleBadge({ sc, big }: { sc: Record<'atk' | 'sup' | 'ctl' | 'def
   const r = deckRole(sc);
   return (
     <span
-      title={`Role, from the deck's highest score. ${r.label.split('/').map((x) => ({ DPS: 'DPS = damage dealer', Support: 'Support = helps the table', CC: 'CC = crowd control', Tank: 'Tank = soaks the hits' })[x] ?? x).join(' · ')}`}
+      title={`Role, from the deck's highest score. ${r.label.split('/').map((x) => ({ Attacker: 'Attacker = deals the damage', Support: 'Support = helps the table', CC: 'CC = crowd control', Defender: 'Defender = holds the line' })[x] ?? x).join(' · ')}`}
       className={'uppercase tracking-[0.08em] font-semibold rounded-sm whitespace-nowrap shrink-0 ' + (big ? 'text-[11px] px-1.5 py-0.5' : 'text-[9.5px] px-1')}
       style={{ color: ROLE_COLOR[r.primary], background: `color-mix(in srgb, ${ROLE_COLOR[r.primary]} 16%, transparent)` }}
     >

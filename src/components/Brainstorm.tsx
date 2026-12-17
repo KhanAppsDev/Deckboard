@@ -3,11 +3,12 @@ import type { Axis, DeckKind } from '../lib/types';
 import { AXES } from '../lib/types';
 import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
-import { type Session, brainstorm, buildHorde, parseColors, CLASSES, CONCEPTS, type Theme, colorKey, colorName, COLORS, deckListFor, type Tier, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
+import { type Session, brainstorm, buildHorde, hordeChanges, hordeLevers, hordeBoss, BOSS_RULE, parseColors, CLASSES, CONCEPTS, type Theme, colorKey, colorName, COLORS, deckListFor, type Tier, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
 import { ManaCost, CardTile, hoverProps } from './bits';
 import { deckRole } from '../lib/analysis';
 import { ROLE_INFO } from '../lib/roles';
 import { JOBS, teamJobs } from '../lib/jobs';
+import { CLASS_HOME, ELEMENTS } from '../lib/homecolors';
 import { AXIS_FULL } from '../lib/types';
 
 const ROLES: Axis[] = ['atk', 'sup', 'ctl', 'def'];
@@ -172,6 +173,18 @@ export function BrainstormView() {
                   Only {roleWord(role)} classes
                 </label>
               </div>
+              {ELEMENTS.length > 0 && (
+                <details className="mb-2 text-[12px]" data-testid="element-colors">
+                  <summary className="cursor-pointer text-mute">Elements and where they live on the color pie (from Scryfall art tags)</summary>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {ELEMENTS.filter((e) => e.home).map((e) => (
+                      <a key={e.name} className="chip text-[11.5px] inline-flex items-center gap-1" href={`https://scryfall.com/search?q=${encodeURIComponent('art:' + e.name)}`} target="_blank" rel="noreferrer" title={`${e.n} cards tagged art:${e.name}`}>
+                        {e.name} <ManaCost cost={pips(e.home)} size={11} />
+                      </a>
+                    ))}
+                  </div>
+                </details>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[340px] overflow-auto pr-1" data-testid="class-gallery">
                 {CONCEPTS.filter((c) => (gAll || !c.roles || c.roles.includes(role)) && (!gq.trim() || [c.name, c.from, c.blurb, c.angle, c.twist].join(' ').toLowerCase().includes(gq.trim().toLowerCase()))).map((c) => (
                   <button
@@ -190,7 +203,12 @@ export function BrainstormView() {
                     <div className="text-[12px] text-mute">{c.blurb}</div>
                     <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--accent)' }}>{c.angle}</div>
                     {c.twist && <div className="text-[11px] mt-0.5 text-mute italic">New: {c.twist.split(' — ')[0]}{c.lab ? ' 🧪' : ''}</div>}
-                    {c.roles && <div className="text-[10.5px] mt-0.5 text-mute">{c.roles.map(roleWord).join(' · ')}</div>}
+                    {c.roles && (
+                      <div className="text-[10.5px] mt-0.5 text-mute flex items-center gap-1.5">
+                        {c.roles.map(roleWord).join(' · ')}
+                        {CLASS_HOME[c.name] && <span className="inline-flex items-center gap-0.5">· home <ManaCost cost={pips(CLASS_HOME[c.name])} size={11} /></span>}
+                      </div>
+                    )}
                   </button>
                 ))}
               </div>
@@ -388,6 +406,11 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
         <div className="flex items-baseline gap-2 flex-wrap">
           <h3 className="font-display text-xl font-semibold">{plural(idea.type)}</h3>
           {idea.from && <span className="chip text-[11px]">{idea.from}</span>}
+          {idea.home && (
+            <span className="text-[11.5px] text-mute inline-flex items-center gap-1" title="Where Magic prints this class's mechanic and art most, counted from Scryfall">
+              home <ManaCost cost={pips(idea.home)} size={13} />
+            </span>
+          )}
           <ManaCost cost={pips(idea.colors)} size={16} />
           <span className="text-mute text-[12.5px]">{colorName(idea.colors)}</span>
           {idea.horde && (
@@ -438,6 +461,21 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
             {idea.lab && <p className="mt-1.5 text-[11.5px] text-mute">🧪 Design lab: {idea.lab}</p>}
           </div>
         )}
+        {idea.find && idea.find.length > 0 && (
+          <div className="mt-3 text-[12.5px]" data-testid="find-more">
+            <span className="label">Find more on Scryfall</span>
+            <span className="text-mute text-[11.5px]"> · about 16 cards here to start; the rest is yours to dig up</span>
+            <ul className="mt-1 space-y-1">
+              {idea.find.map((f) => (
+                <li key={f.q} className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-[10.5px] uppercase tracking-wide text-mute w-[62px] shrink-0">{f.kind}</span>
+                  <a className="underline decoration-dotted" href={`https://scryfall.com/search?q=${encodeURIComponent(f.q)}&order=edhrec`} target="_blank" rel="noreferrer">{f.label}</a>
+                  <code className="text-[11px] text-mute font-mono break-all">{f.q}</code>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {idea.yours && idea.yours.length > 0 && (
           <div className="mt-3 text-[12.5px]">
             <span className="label">Make it yours</span>
@@ -470,7 +508,7 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
           </p>
         )}
         <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
-          {[...idea.cards.filter((c) => idea.swaps?.[c.name]), ...idea.cards.filter((c) => !idea.swaps?.[c.name])].slice(0, 14).map((c) => (
+          {[...idea.cards.filter((c) => idea.swaps?.[c.name]), ...idea.cards.filter((c) => !idea.swaps?.[c.name])].slice(0, 16).map((c) => (
             <a key={c.key} href={c.scryfallUri} target="_blank" rel="noreferrer" {...hoverProps(c)} className="shrink-0 relative">
               <img src={c.imageSmall} width={70} className="rounded-[4.75%/3.5%]" alt={c.name} loading="lazy" />
               {idea.swaps?.[c.name] && <SwapBadge to={idea.swaps[c.name]} />}
@@ -496,6 +534,9 @@ function HordeCard({ idea, initial, onStart }: { idea: Idea; initial: Tier; onSt
   const [t, setT] = useState<Tier>(initial);
   const built = useMemo(() => (t === initial && idea.built ? idea.built : buildHorde(idea.kit!, t, db.settings)), [t, idea, initial, db.settings]);
   const h = built.horde;
+  const changes = useMemo(() => (t !== initial && idea.built ? hordeChanges(idea.built, built, initial) : []), [t, initial, idea.built, built]);
+  const levers = useMemo(() => hordeLevers(built, idea.kit!, db.settings), [built, idea.kit, db.settings]);
+  const boss = useMemo(() => hordeBoss(idea.kit!), [idea.kit]);
   const strip = (xs: { card: import('../lib/types').Card; qty: number; swap?: string }[]) => (
     <div className="flex gap-1.5 overflow-x-auto pb-1 mt-1">
       {xs.map((x) => (
@@ -523,9 +564,45 @@ function HordeCard({ idea, initial, onStart }: { idea: Idea; initial: Tier; onSt
         ))}
       </div>
       {h.tier !== t && <p className="text-[12px] mt-1.5" style={{ color: 'var(--accent)' }}>Its tokens can't quite reach {t}; this is as close as it gets.</p>}
+      {changes.length > 0 && (
+        <div className="mt-2 rounded-md border p-2.5 text-[12.5px]" style={{ borderColor: TIER_COLOR[t] }} data-testid="tier-changes">
+          <span className="label" style={{ color: TIER_COLOR[t] }}>What changed from {initial} to {t}</span>
+          <ul className="list-disc pl-5 mt-1 space-y-0.5">{changes.map((c) => <li key={c}>{c}</li>)}</ul>
+        </div>
+      )}
       <ul className="mt-2 text-[12.5px] flex flex-wrap gap-1.5">
         {idea.why.map((w) => <li key={w} className="rounded bg-raised px-2 py-0.5">{w}</li>)}
       </ul>
+      {idea.angle && (
+        <p className="mt-2 text-[13px]">
+          <span className="label mr-1.5">The horde’s trick</span>
+          <span style={{ color: 'var(--accent)' }}>{idea.angle}</span>
+        </p>
+      )}
+      {boss && (
+        <p className="mt-2 text-[13px]" data-testid="boss">
+          <span className="label mr-1.5">Boss</span>
+          <a className="underline decoration-dotted" href={boss.scryfallUri} target="_blank" rel="noreferrer" {...hoverProps(boss)}>{boss.name}</a>
+          <span className="text-mute"> ({boss.power}/{boss.toughness}) · {BOSS_RULE[t]}</span>
+        </p>
+      )}
+      {levers.length > 0 && (
+        <div className="mt-3 grid sm:grid-cols-2 gap-3 text-[12.5px]" data-testid="levers">
+          {(['harder', 'easier'] as const).map((dir) => (
+            <div key={dir}>
+              <span className="label">A bit {dir}</span>
+              <ul className="list-disc pl-5 mt-1 space-y-0.5">
+                {levers.filter((l) => l.dir === dir).map((l) => (
+                  <li key={l.text}>
+                    {l.text}
+                    {l.delta ? <span className="text-mute font-mono"> {l.delta > 0 ? '+' : ''}{l.delta.toFixed(2)}</span> : <span className="text-mute"> (feel, not score)</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="mt-3">
         <span className="label">60 tokens</span>
         <div className="text-[13px] mt-0.5">{built.tokens.map((x) => `${x.qty} × ${x.card.power}/${x.card.toughness} ${x.card.name}${x.card.keywords.length ? ' (' + x.card.keywords.join(', ') + ')' : ''}`).join(' · ')}</div>
@@ -539,6 +616,20 @@ function HordeCard({ idea, initial, onStart }: { idea: Idea; initial: Tier; onSt
         <span className="label">{built.spells.reduce((s, x) => s + x.qty, 0)} spells · hit everyone, no targets or choices</span>
         {strip(built.spells)}
       </div>
+      {idea.find && idea.find.length > 0 && (
+        <div className="mt-3 text-[12.5px]" data-testid="find-more">
+          <span className="label">Find more on Scryfall</span>
+          <ul className="mt-1 space-y-1">
+            {idea.find.map((f) => (
+              <li key={f.q} className="flex flex-wrap items-baseline gap-x-2">
+                <span className="text-[10.5px] uppercase tracking-wide text-mute w-[62px] shrink-0">{f.kind}</span>
+                <a className="underline decoration-dotted" href={`https://scryfall.com/search?q=${encodeURIComponent(f.q)}&order=edhrec`} target="_blank" rel="noreferrer">{f.label}</a>
+                <code className="text-[11px] text-mute font-mono break-all">{f.q}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="mt-3 flex items-center gap-3">
         <button className="btn" onClick={() => onStart(built)}>Start this horde</button>
         <span className="text-mute text-[11.5px]">Opens the 100-card list at {t} to trim and swap.</span>

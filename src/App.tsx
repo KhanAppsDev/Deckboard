@@ -158,7 +158,7 @@ export default function App() {
                 </button>
               </>
             )}
-            <button className="btn hidden md:inline-flex" onClick={() => ui.openRoles()} title="What DPS, Support, CC and Tank mean, with example cards">Roles</button>
+            <button className="btn hidden md:inline-flex" onClick={() => ui.openRoles()} title="What Attacker, Support, CC and Defender mean, with example cards">Roles</button>
             <button className="btn" onClick={() => setCmdOpen(true)} aria-label="Search">
               <span className="hidden sm:inline">Search</span>
               <span className="sm:hidden">⌕</span>
