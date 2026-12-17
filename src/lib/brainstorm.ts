@@ -424,7 +424,7 @@ export async function brainstorm(
       const yours: string[] = [];
       if (th.invented && th.types.length) {
         const off = cards.filter((c) => c.types.includes('Creature') && !c.subtypes.some((t) => th.types.includes(t)) && th.re?.test(c.oracle.toLowerCase()));
-        if (off.length) yours.push(`Retype ${off.length} creature${off.length === 1 ? '' : 's'} that already do the mechanic (${off.slice(0, 3).map((c) => c.name).join(', ')}${off.length > 3 ? '…' : ''}) as ${th.types[0]}s, so the deck reads as one class.`);
+        if (off.length) yours.push(`Retype ${off.length} creature${off.length === 1 ? " that already does" : "s that already do"} the mechanic (${off.slice(0, 3).map((c) => c.name).join(', ')}${off.length > 3 ? '…' : ''}) as ${th.types[0]}s, so the deck reads as one class.`);
       }
       if (th.invented && !best.l.tribal) yours.push(`Rewrite ${best.l.cmd.name}'s text around the angle (${(th.angle ?? '').toLowerCase()}) and call the deck ${theme}.`);
       if (th.invented && th.art?.length) yours.push(`For art, look for: ${th.art.join(', ').replace(/-/g, ' ')}.`);
