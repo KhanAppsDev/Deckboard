@@ -33,7 +33,7 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
                         ['New custom card', () => ui.editCustom(null)],
                         ['Import edited cards from a PDF', () => ui.importPdf()],
                       ]),
-                  ['Role guide: Attacker, Support, CC, Defender', () => ui.openRoles()],
+                  ['Role guide: Attacker, Support, Sweeper, Defender', () => ui.openRoles()],
                   ['Go to board', () => ui.setTab('board')],
                   ['Go to analysis', () => ui.setTab('analysis')],
                   ['Go to card library', () => ui.setTab('cards')],

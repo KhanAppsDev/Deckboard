@@ -28,7 +28,7 @@ export const JOBS: Job[] = [
   { id: 'everyone', axis: 'def', label: 'Gives everyone blockers', line: 'Blockers for teammates too, so the whole table holds.', re: /(each player|each other player|target player|teammate|each of your teammates|that player)[^.]*creates?|creatures (your team controls|each player controls) get \+0/ },
   { id: 'deter', axis: 'def', label: 'Makes attacking hurt', line: 'Attackers take damage, get stuck, or can’t attack at all.', tags: ['deterrent'] },
   { id: 'keep', axis: 'def', label: 'Keeps our creatures alive', line: 'Indestructible, hexproof and protection for the board.', tags: ['protect'] },
-  // CC
+  // Sweeper
   { id: 'whittle', axis: 'ctl', label: 'Whittles the horde down over time', line: 'Shrinking and chipping: -1/-1 counters, wither, a little every turn.', tags: ['engine'], re: /-1\/-1 counter|gets? -1\/-1|\bwither\b|\binfect\b|\btoxic\b/ },
   { id: 'threats', axis: 'ctl', label: 'Neutralizes big threats', line: 'Answers the one creature that would end the game.', tags: ['edict', 'steal'], removal: true, re: /(destroy|exile) target (creature|permanent|nonland|attacking)|enchanted creature[^.]*(can't attack|can't block|loses all)|base power and toughness/ },
   { id: 'burn', axis: 'ctl', label: 'Deals noncombat damage', line: 'Spells and abilities that damage creatures directly.', re: /deals? (\d+|x|that much) damage to (any target|target creature|each creature|target attacking|up to)/ },

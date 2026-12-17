@@ -159,6 +159,8 @@ export function cardTags(c: Card, ov?: TagOverride): string[] {
 
 export const POWER_W = 0.35;
 export const TOUGH_W = 0.25;
+/** one huge creature (or a typo like 85/5) can't swing a whole deck's role: power and toughness count up to 10 */
+export const STAT_CAP = 10;
 export const BODY_W = 0.3;
 
 export function cardAxisScore(c: Card, tags: string[], weights: Record<string, number>): Record<Axis, number> {
@@ -171,8 +173,8 @@ export function cardAxisScore(c: Card, tags: string[], weights: Record<string, n
   // stat-scaled bonuses
   if (isCreature(c)) {
     const p = num(c.power), tg = num(c.toughness);
-    if (Number.isFinite(p)) s.atk += Math.max(0, p) * POWER_W;
-    if (Number.isFinite(tg)) s.def += Math.max(0, tg) * TOUGH_W;
+    if (Number.isFinite(p)) s.atk += Math.min(STAT_CAP, Math.max(0, p)) * POWER_W;
+    if (Number.isFinite(tg)) s.def += Math.min(STAT_CAP, Math.max(0, tg)) * TOUGH_W;
     s.def += BODY_W; // every body can block
   }
   return s;
@@ -283,8 +285,8 @@ export function deckStats(deck: Deck, db: DB, opts: { includeSide?: boolean } = 
     }
     if (creature) {
       const p = num(c.power), t = num(c.toughness);
-      if (Number.isFinite(p)) add('atk', '__power', Math.max(0, p) * POWER_W * q);
-      if (Number.isFinite(t)) add('def', '__toughness', Math.max(0, t) * TOUGH_W * q);
+      if (Number.isFinite(p)) add('atk', '__power', Math.min(STAT_CAP, Math.max(0, p)) * POWER_W * q);
+      if (Number.isFinite(t)) add('def', '__toughness', Math.min(STAT_CAP, Math.max(0, t)) * TOUGH_W * q);
       add('def', '__bodies', BODY_W * q);
     }
   }
@@ -344,7 +346,7 @@ function toHundred(v: Record<Axis, number>): Record<Axis, number> {
   return out;
 }
 
-/** Each deck's profile: how its 100 points split across Attacker / Support / CC / Defender. */
+/** Each deck's profile: how its 100 points split across Attacker / Support / Sweeper / Defender. */
 export function scaledScores(stats: Map<string, DeckStats>, decks: Deck[], _settings: Settings): Map<string, Record<Axis, number>> {
   const out = new Map<string, Record<Axis, number>>();
   for (const d of decks) {
@@ -367,7 +369,7 @@ export function upgradeSettings<T extends Partial<Settings>>(st: T): T {
 /** Bump when the role tags change, so saved weights reset to the new defaults. */
 export const TAG_MODEL = 6;
 
-export const ROLE_NAME: Record<Axis, string> = { atk: 'Attacker', sup: 'Support', ctl: 'CC', def: 'Defender' };
+export const ROLE_NAME: Record<Axis, string> = { atk: 'Attacker', sup: 'Support', ctl: 'Sweeper', def: 'Defender' };
 
 /** A player deck's role from its four scores; two roles when they're close. */
 export function deckRole(sc: Record<Axis, number>): { primary: Axis; secondary?: Axis; label: string } {

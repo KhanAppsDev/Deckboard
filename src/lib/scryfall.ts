@@ -3,6 +3,42 @@ import { cardKeyFor, normName, splitTypeLine } from './cardutil';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const API = 'https://api.scryfall.com';
+
+/**
+ * Every Scryfall request goes through here: one at a time, at most about two a second, and retried
+ * when Scryfall pushes back (it rate-limits bursts of searches; a blocked request shows up as "Load failed").
+ */
+let chain: Promise<unknown> = Promise.resolve();
+let last = 0;
+const GAP = 520;
+const wait = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((res, rej) => {
+    const t = setTimeout(res, ms);
+    signal?.addEventListener('abort', () => (clearTimeout(t), rej(new DOMException('Aborted', 'AbortError'))), { once: true });
+  });
+export function sfFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const run = async () => {
+    const signal = init.signal ?? undefined;
+    for (let attempt = 0; ; attempt++) {
+      await wait(Math.max(0, last + GAP - Date.now()), signal);
+      last = Date.now();
+      try {
+        const r = await fetch(url, init);
+        if ((r.status === 429 || r.status >= 500) && attempt < 4) {
+          await wait(1500 * 2 ** attempt, signal);
+          continue;
+        }
+        return r;
+      } catch (e: any) {
+        if (e?.name === 'AbortError' || attempt >= 4) throw attempt >= 4 ? new Error('Scryfall is busy right now (rate limited). Try again in a minute.') : e;
+        await wait(1500 * 2 ** attempt, signal);
+      }
+    }
+  };
+  const p = chain.then(run, run);
+  chain = p.catch(() => undefined);
+  return p;
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function fromScryfall(sc: any): Card {
@@ -64,7 +100,7 @@ export async function lookupCards(reqs: LookupRequest[], onProgress?: (done: num
   const notFound: LookupRequest[] = [];
   for (let i = 0; i < unique.length; i += 75) {
     const batch = unique.slice(i, i + 75);
-    const res = await fetch(`${API}/cards/collection`, {
+    const res = await sfFetch(`${API}/cards/collection`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
@@ -93,7 +129,7 @@ export async function lookupCards(reqs: LookupRequest[], onProgress?: (done: num
   const stillMissing: LookupRequest[] = [];
   for (const r of notFound) {
     try {
-      const resp = await fetch(`${API}/cards/named?fuzzy=${encodeURIComponent(r.name)}`);
+      const resp = await sfFetch(`${API}/cards/named?fuzzy=${encodeURIComponent(r.name)}`);
       if (resp.ok) found.set(r.ref, fromScryfall(await resp.json()));
       else stillMissing.push(r);
     } catch {

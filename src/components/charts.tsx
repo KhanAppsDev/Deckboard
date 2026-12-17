@@ -6,7 +6,7 @@ import type { DeckStats } from '../lib/analysis';
 import { HORDE_SCALE_MAX, HORDE_TIERS } from '../lib/analysis';
 
 const AXIS_COLOR: Record<Axis, string> = { atk: 'var(--atk)', sup: 'var(--sup)', ctl: 'var(--ctl)', def: 'var(--def)' };
-const SHORT: Record<Axis, string> = { atk: 'ATK', sup: 'SUP', ctl: 'CC', def: 'DEF' };
+const SHORT: Record<Axis, string> = { atk: 'ATK', sup: 'SUP', ctl: 'SWP', def: 'DEF' };
 
 /** Tiny radar drawn by hand (crisp at small sizes, no layout cost). */
 export function MiniRadar({ s: s0, size = 92, color = 'var(--accent)', fit }: { s: Record<Axis, number>; size?: number; color?: string; fit?: boolean }) {

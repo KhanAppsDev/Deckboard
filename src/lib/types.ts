@@ -3,7 +3,7 @@ export const AXES: Axis[] = ['atk', 'sup', 'ctl', 'def'];
 export const AXIS_LABEL: Record<Axis, string> = {
   atk: 'Attacker',
   sup: 'Support',
-  ctl: 'CC',
+  ctl: 'Sweeper',
   def: 'Defender',
 };
 
@@ -11,7 +11,7 @@ export const AXIS_LABEL: Record<Axis, string> = {
 export const AXIS_FULL: Record<Axis, string> = {
   atk: 'Attacker: deals the damage',
   sup: 'Support: helps the whole table',
-  ctl: 'CC: crowd control',
+  ctl: 'Sweeper: clears the extra mobs',
   def: 'Defender: holds the line',
 };
 

@@ -243,7 +243,7 @@ export function BrainstormView() {
             </Row>
             {kind === 'player' && (
               <div className="rounded-md border p-3 text-[12.5px]" style={{ borderColor: AXIS_COLOR[role], background: `color-mix(in srgb, ${AXIS_COLOR[role]} 8%, transparent)` }} data-testid="role-blurb">
-                <b style={{ color: AXIS_COLOR[role] }} title={AXIS_FULL[role]}>{roleWord(role)}</b>{role === 'ctl' ? ' (crowd control)' : ''} · {ROLE_INFO[role].line}
+                <b style={{ color: AXIS_COLOR[role] }} title={AXIS_FULL[role]}>{roleWord(role)}</b> · {ROLE_INFO[role].line}
                 <ul className="list-disc pl-5 mt-1.5 space-y-0.5">
                   {ROLE_INFO[role].traits.map((t) => <li key={t}>{t}</li>)}
                 </ul>

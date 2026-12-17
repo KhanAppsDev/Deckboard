@@ -38,9 +38,9 @@ export const ROLE_INFO: Record<Axis, RoleInfo> = {
     },
   },
   ctl: {
-    name: 'CC',
-    full: 'Crowd control',
-    line: 'Takes the horde off the board.',
+    name: 'Sweeper',
+    full: 'Clears the extra mobs',
+    line: 'Handles the adds so the horde never overruns the table.',
     traits: ['Board wipes: destroy or exile everything, or everything tapped', 'Targeted and repeatable removal', 'Single-target tap and freeze, stun counters', 'Bounce, steal, counterspells, edicts'],
     shape: 'Creature-light; instants and sorceries carry the deck. (Tapping the whole horde counts as a fog, under Support.)',
     examples: ['Wrath of God', 'Swords to Plowshares', 'Cyclonic Rift', 'Austere Command', 'Control Magic', 'Pestilence', 'Settle the Wreckage', 'Counterspell'],

@@ -8,7 +8,7 @@ import { teamJobs, JOB_BY_ID } from './jobs';
 import { ART, CLASS_HOME, ELEMENTS as FLAVORS, OTAG } from './homecolors';
 import type { Axis, Card, DB, Deck, Settings } from './types';
 import { AXES } from './types';
-import { fromScryfall } from './scryfall';
+import { fromScryfall, sfFetch } from './scryfall';
 import { INVENTED, CLASS_EXTRA, DESIGN_LAB, ELEMENTS, ELEMENT_CLASS } from './classes';
 import { hasEvasion, autoTags, deckStats, hordeDifficulty, scaledScores, TAG_BY_ID, HORDE_TIERS } from './analysis';
 
@@ -79,21 +79,20 @@ async function searchT(q: string, pages = 1, signal?: AbortSignal): Promise<{ ca
   let url: string | null = `${API}/cards/search?order=edhrec&unique=cards&q=${encodeURIComponent(q + ' game:paper -is:funny')}`;
   const out: any[] = [];
   for (let p = 0; p < pages && url; p++) {
-    const r: Response = await fetch(url, { signal });
+    const r: Response = await sfFetch(url, { signal });
     if (r.status === 404) break;
     if (!r.ok) throw new Error(`Scryfall returned ${r.status}`);
     const j = await r.json();
     total = j.total_cards ?? total;
     out.push(...(j.data ?? []));
     url = j.has_more ? j.next_page : null;
-    await sleep(110);
   }
   return { cards: out, total };
 }
 
 let typesP: Promise<Set<string>> | null = null;
 function creatureTypes(): Promise<Set<string>> {
-  typesP ??= fetch(`${API}/catalog/creature-types`)
+  typesP ??= sfFetch(`${API}/catalog/creature-types`)
     .then((r) => r.json())
     .then((j) => new Set<string>(j.data ?? []))
     .catch(() => ((typesP = null), new Set<string>()));
@@ -505,7 +504,7 @@ export async function brainstorm(
       const m = members.get(th.name) ?? [];
       const bestSolo = Math.max(0, ...ls.map((l) => solo.get(l.cmd)!));
       const ang = th.invented ? null : angleOf(m)?.label;
-      // does this theme's own cards do the role? (a Farmer pool has no crowd control in it)
+      // does this theme's own cards do the role? (a Farmer pool has nothing for a Sweeper in it)
       const fit = roleFit(m, role);
       // invented classes have home colors (where Magic puts their mechanic and art); off-home they need to earn it
       const home = th.invented ? CLASS_HOME[th.name] ?? '' : '';
@@ -922,7 +921,7 @@ function perms(a: number[]): number[][] {
 }
 const num = (v?: string) => (v && /^\d+$/.test(v) ? parseInt(v) : 0);
 
-export const roleWord = (a: Axis) => ({ atk: 'Attacker', sup: 'Support', ctl: 'CC', def: 'Defender' })[a];
+export const roleWord = (a: Axis) => ({ atk: 'Attacker', sup: 'Support', ctl: 'Sweeper', def: 'Defender' })[a];
 
 function topReasons(stats: ReturnType<typeof deckStats>, role: Axis, n: number): string[] {
   const c = stats.contrib[role] ?? {};
