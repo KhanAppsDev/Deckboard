@@ -16,8 +16,95 @@ const wait = (ms: number, signal?: AbortSignal) =>
     const t = setTimeout(res, ms);
     signal?.addEventListener('abort', () => (clearTimeout(t), rej(new DOMException('Aborted', 'AbortError'))), { once: true });
   });
+/* ---------- the backup: every Scryfall answer is kept on this device ---------- */
+// Trimmed to the fields the site uses, in IndexedDB. Fresh answers (under a week old) are used without asking
+// Scryfall at all; older ones are used whenever Scryfall is down or rate-limiting.
+const FRESH_MS = 7 * 24 * 3600 * 1000;
+let dbP: Promise<IDBDatabase | null> | null = null;
+function idb(): Promise<IDBDatabase | null> {
+  return (dbP ??= new Promise((res) => {
+    try {
+      const r = indexedDB.open('deckboard-scryfall', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('resp');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => res(null);
+    } catch {
+      res(null);
+    }
+  }));
+}
+type Saved = { t: number; status: number; body: string };
+async function cacheGet(k: string): Promise<Saved | undefined> {
+  const d = await idb();
+  if (!d) return undefined;
+  return new Promise((res) => {
+    const q = d.transaction('resp').objectStore('resp').get(k);
+    q.onsuccess = () => res(q.result as Saved | undefined);
+    q.onerror = () => res(undefined);
+  });
+}
+async function cachePut(k: string, v: Saved) {
+  const d = await idb();
+  if (!d) return;
+  try {
+    d.transaction('resp', 'readwrite').objectStore('resp').put(v, k);
+  } catch {
+    /* storage full: skip */
+  }
+}
+/** How many Scryfall answers are saved, and about how big they are. */
+export async function cacheStats(): Promise<{ n: number; mb: number; oldest?: number }> {
+  const d = await idb();
+  if (!d) return { n: 0, mb: 0 };
+  return new Promise((res) => {
+    let n = 0, bytes = 0, oldest: number | undefined;
+    const c = d.transaction('resp').objectStore('resp').openCursor();
+    c.onsuccess = () => {
+      const cur = c.result;
+      if (!cur) return res({ n, mb: bytes / 1e6, oldest });
+      const v = cur.value as Saved;
+      n++;
+      bytes += v.body.length;
+      oldest = Math.min(oldest ?? v.t, v.t);
+      cur.continue();
+    };
+    c.onerror = () => res({ n, mb: bytes / 1e6, oldest });
+  });
+}
+export async function clearCache() {
+  const d = await idb();
+  if (d) d.transaction('resp', 'readwrite').objectStore('resp').clear();
+}
+const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
+const IMG = ['small', 'normal', 'art_crop'];
+const FACE = ['name', 'mana_cost', 'type_line', 'oracle_text', 'colors', 'power', 'toughness', 'loyalty'];
+const CARD = ['object', 'id', 'name', 'mana_cost', 'cmc', 'type_line', 'oracle_text', 'power', 'toughness', 'loyalty', 'colors', 'color_identity', 'keywords', 'layout', 'rarity', 'set', 'collector_number', 'scryfall_uri'];
+function trimCard(c: any) {
+  const out: any = pick(c, CARD);
+  if (c.image_uris) out.image_uris = pick(c.image_uris, IMG);
+  if (c.card_faces) out.card_faces = c.card_faces.map((f: any) => ({ ...pick(f, FACE), ...(f.image_uris ? { image_uris: pick(f.image_uris, IMG) } : {}) }));
+  return out;
+}
+function trim(j: any) {
+  if (j?.object === 'card') return trimCard(j);
+  if (Array.isArray(j?.data) && j.data[0]?.object === 'card') return { ...j, data: j.data.map(trimCard) };
+  return j;
+}
+const saved = (v: Saved) => new Response(v.body, { status: v.status, headers: { 'content-type': 'application/json', 'x-deckboard-cache': String(v.t) } });
+/** The shared copy in your cloud database (set by cloud.ts when you're signed in), so every device benefits. */
+export interface RemoteCache {
+  get(key: string): Promise<Saved | undefined>;
+  put(key: string, v: Saved): Promise<void>;
+}
+let remote: RemoteCache | null = null;
+export const setRemoteCache = (r: RemoteCache | null) => void (remote = r);
+export type { Saved };
+/** Set when the last answer came from the saved copy because Scryfall wasn't answering. */
+export let usedBackup = false;
+
 export function sfFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  const run = async () => {
+  const key = `${init.method ?? 'GET'} ${url} ${typeof init.body === 'string' ? init.body : ''}`;
+  const live = async (): Promise<Response> => {
     const signal = init.signal ?? undefined;
     for (let attempt = 0; ; attempt++) {
       await wait(Math.max(0, last + GAP - Date.now()), signal);
@@ -28,11 +115,37 @@ export function sfFetch(url: string, init: RequestInit = {}): Promise<Response> 
           await wait(1500 * 2 ** attempt, signal);
           continue;
         }
+        if (r.ok || r.status === 404) {
+          const body = JSON.stringify(trim(await r.json().catch(() => ({}))));
+          void cachePut(key, { t: Date.now(), status: r.status, body });
+          void remote?.put(key, { t: Date.now(), status: r.status, body }).catch(() => undefined);
+          return saved({ t: Date.now(), status: r.status, body });
+        }
         return r;
       } catch (e: any) {
-        if (e?.name === 'AbortError' || attempt >= 4) throw attempt >= 4 ? new Error('Scryfall is busy right now (rate limited). Try again in a minute.') : e;
+        if (e?.name === 'AbortError') throw e;
+        if (attempt >= 4) throw new Error('Scryfall is busy right now (rate limited), and this search was never saved. Try again in a minute.');
         await wait(1500 * 2 ** attempt, signal);
       }
+    }
+  };
+  const run = async (): Promise<Response> => {
+    let hit = await cacheGet(key);
+    if (hit && Date.now() - hit.t < FRESH_MS) return saved(hit);
+    // another device may have asked already: the cloud copy
+    const far = remote ? await remote.get(key).catch(() => undefined) : undefined;
+    if (far && (!hit || far.t > hit.t)) {
+      void cachePut(key, far);
+      hit = far;
+      if (Date.now() - far.t < FRESH_MS) return saved(far);
+    }
+    try {
+      const r = await live();
+      if (!r.ok && r.status !== 404 && hit) return (usedBackup = true), saved(hit);
+      return r;
+    } catch (e: any) {
+      if (hit && e?.name !== 'AbortError') return (usedBackup = true), saved(hit);
+      throw e;
     }
   };
   const p = chain.then(run, run);

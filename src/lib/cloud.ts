@@ -18,11 +18,36 @@ import { toast } from 'sonner';
 import { firebaseConfig } from './firebaseConfig';
 import type { Card, DB, Deck } from './types';
 import { cleanDeckNotes } from './cardutil';
+import { setRemoteCache, type Saved } from './scryfall';
 import { upgradeSettings } from './analysis';
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const fs = initializeFirestore(app, { ignoreUndefinedProperties: true });
+
+/* ---------- shared Scryfall backup: users/{uid}/scryfall/{hash of the request} ---------- */
+/** 'ok', 'off' (signed out), or 'denied' (the database rules don't allow the scryfall folder yet) */
+export let scryfallCloud: 'ok' | 'off' | 'denied' = 'off';
+const hashKey = async (k: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const denied = (e: any) => {
+  if (e?.code === 'permission-denied') scryfallCloud = 'denied';
+};
+onAuthStateChanged(auth, (u) => {
+  if (!u) return void ((scryfallCloud = 'off'), setRemoteCache(null));
+  if (scryfallCloud !== 'denied') scryfallCloud = 'ok';
+  setRemoteCache({
+    async get(k) {
+      if (scryfallCloud === 'denied') return undefined;
+      const snap = await getDoc(doc(fs, 'users', u.uid, 'scryfall', await hashKey(k))).catch((e) => (denied(e), null));
+      return snap?.exists() ? (snap.data() as Saved) : undefined;
+    },
+    async put(k, v) {
+      // Firestore documents top out at 1 MB
+      if (scryfallCloud === 'denied' || v.body.length > 900_000) return;
+      await setDoc(doc(fs, 'users', u.uid, 'scryfall', await hashKey(k)), { ...v, k: k.slice(0, 300) }).catch(denied);
+    },
+  });
+});
 
 export type CloudStatus = 'off' | 'connecting' | 'synced' | 'syncing' | 'error';
 

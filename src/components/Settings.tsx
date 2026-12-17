@@ -1,4 +1,6 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { cacheStats, clearCache } from '../lib/scryfall';
+import { scryfallCloud } from '../lib/cloud';
 import * as Dialog from '@radix-ui/react-dialog';
 import { toast } from 'sonner';
 import { AXES, AXIS_LABEL } from '../lib/types';
@@ -72,6 +74,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             </div>
           </section>
 
+          <ScryfallBackup open={open} />
           <section className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <h3 className="label mb-2">Horde difficulty weights</h3>
@@ -135,5 +138,36 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** The saved Scryfall answers: what's kept on this device for when Scryfall is busy. */
+function ScryfallBackup({ open }: { open: boolean }) {
+  const [st, setSt] = useState<{ n: number; mb: number; oldest?: number } | null>(null);
+  useEffect(() => {
+    if (open) void cacheStats().then(setSt);
+  }, [open]);
+  return (
+    <section className="mt-5" data-testid="scryfall-backup">
+      <h3 className="label mb-2">Scryfall backup</h3>
+      <p className="text-[12.5px] text-mute">
+        Every Scryfall search and card lookup is saved to your cloud (your Google sign-in), so all your devices share it, with a copy on this device for speed.
+        Repeats load instantly, and if Scryfall is down or rate-limiting, the saved copy is used instead. Saved answers are refreshed after a week.
+      </p>
+      <p className="mt-1.5 text-[12.5px]" data-testid="cloud-cache">
+        {scryfallCloud === 'ok' ? '☁ Shared across your devices.' : scryfallCloud === 'off' ? 'Sign in with Google (Sync) to share it across devices; until then it stays on this device.' : (
+          <>
+            ⚠ Your database rules don't allow the backup folder yet. In the Firebase console, Firestore → Rules, inside <code>match /users/{'{uid}'}</code> add:{' '}
+            <code className="font-mono text-[11px] break-all">match /scryfall/{'{id}'} {'{'} allow read, write: if request.auth.uid == uid; {'}'}</code>
+          </>
+        )}
+      </p>
+      <div className="mt-2 flex items-center gap-3 text-[12.5px]">
+        <span>{st ? `This device: ${st.n} saved answers · ${st.mb.toFixed(1)} MB${st.oldest ? ` · oldest ${new Date(st.oldest).toLocaleDateString()}` : ''}` : 'Counting…'}</span>
+        <button className="text-mute hover:text-accent underline decoration-dotted" onClick={() => void clearCache().then(() => cacheStats().then(setSt))}>
+          Clear
+        </button>
+      </div>
+    </section>
   );
 }
