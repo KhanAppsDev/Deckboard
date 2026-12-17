@@ -10,6 +10,7 @@ import { HoverLayer, PeekLayer, useDebounced } from './components/bits';
 import { DeckEditor } from './components/DeckEditor';
 import { CustomCardEditor } from './components/CustomCardEditor';
 import { PdfImport } from './components/PdfImport';
+import { CoverPicker } from './components/CoverPicker';
 import { BrainstormView } from './components/Brainstorm';
 import { HowToPlay } from './components/HowToPlay';
 import { RoleGuide } from './components/RoleGuide';
@@ -72,6 +73,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [roles, setRoles] = useState<{ open: boolean; a: 'atk' | 'sup' | 'ctl' | 'def' }>({ open: false, a: 'atk' });
+  const [covers, setCovers] = useState<{ open: boolean; deckId: string | null; files?: File[] }>({ open: false, deckId: null });
   const [pdf, setPdf] = useState<{ open: boolean; deckId: string | null }>({ open: false, deckId: null });
   const [cmdOpen, setCmdOpen] = useState(false);
 
@@ -87,6 +89,7 @@ export default function App() {
     openRoles: (a = 'atk') => { setDeckOpen(null); setRoles({ open: true, a }); },
     startDeck: (p) => { setTab('board'); setEditor({ open: true, id: null, kind: p.kind, prefill: p }); },
     importPdf: (deckId = null) => { setDeckOpen(null); setCardOpen(null); setPdf({ open: true, deckId }); },
+    pickCovers: (deckId = null, files) => setCovers({ open: true, deckId, files }),
   };
 
   useEffect(() => {
@@ -242,6 +245,7 @@ export default function App() {
       <DeckEditor open={editor.open} deckId={editor.id} kind={editor.kind} prefill={editor.prefill} onClose={() => setEditor((e) => ({ ...e, open: false, prefill: null }))} />
       <CustomCardEditor open={custom.open} initial={custom.card} renameFrom={custom.renameFrom} onClose={() => setCustom((c) => ({ ...c, open: false }))} />
       <PdfImport open={pdf.open} deckId={pdf.deckId} onClose={() => setPdf((x) => ({ ...x, open: false }))} />
+      <CoverPicker open={covers.open} deckId={covers.deckId} files={covers.files} onClose={() => setCovers((x) => ({ ...x, open: false }))} />
       <RoleGuide open={roles.open} initial={roles.a} onClose={() => setRoles((r) => ({ ...r, open: false }))} />
       <HowToPlay open={rulesOpen} onClose={() => setRulesOpen(false)} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />

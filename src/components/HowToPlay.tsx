@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import type { Deck } from '../lib/types';
 import { useStore } from '../lib/store';
+import { useUI } from '../lib/ui';
 
 /** Shrink an uploaded picture to a card-sized JPEG. */
 export async function imageFile(file: File, maxW = 680): Promise<string> {
@@ -68,6 +69,7 @@ export function HowToPlay({ open, onClose }: { open: boolean; onClose: () => voi
 /** Cover section in a horde deck's panel. */
 export function CoverSection({ deck }: { deck: Deck }) {
   const { patchDeck, readOnly } = useStore();
+  const ui = useUI();
   const ref = useRef<HTMLInputElement>(null);
   if (readOnly && !deck.cover) return null;
   return (
@@ -78,14 +80,22 @@ export function CoverSection({ deck }: { deck: Deck }) {
           <div className="flex gap-1.5">
             <button className="btn" onClick={() => ref.current?.click()}>{deck.cover ? 'Replace' : 'Add cover card…'}</button>
             {deck.cover && <button className="btn btn-ghost" onClick={() => patchDeck(deck.id, { cover: undefined })}>Remove</button>}
-            <input ref={ref} type="file" accept="image/*" hidden onChange={async (e) => {
+            <input ref={ref} type="file" accept="image/*,application/pdf,.pdf" hidden onChange={async (e) => {
               const f = e.target.files?.[0];
               e.target.value = '';
-              if (f) patchDeck(deck.id, { cover: await imageFile(f) });
+              if (!f) return;
+              // a PDF of several cards: pick which one goes on this deck
+              if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) ui.pickCovers(deck.id, [f]);
+              else patchDeck(deck.id, { cover: await imageFile(f) });
             }} />
           </div>
         )}
       </div>
+      {!readOnly && (
+        <button className="text-[12px] text-mute hover:text-accent underline decoration-dotted mt-2" onClick={() => ui.pickCovers()} data-testid="covers-all">
+          Assign covers for all your decks from one PDF…
+        </button>
+      )}
       {deck.cover ? (
         <img src={deck.cover} className="mt-3 w-full max-w-[320px] rounded-[4.75%/3.5%]" alt={`${deck.name} cover card`} />
       ) : (

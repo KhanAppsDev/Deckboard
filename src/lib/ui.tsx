@@ -11,6 +11,8 @@ export interface UI {
   openSettings: () => void;
   openCommand: () => void;
   importPdf: (deckId?: string | null) => void;
+  /** pick deck covers out of a PDF: for one deck, or for all of them */
+  pickCovers: (deckId?: string | null, files?: File[]) => void;
   openRoles: (a?: Axis) => void;
   startDeck: (p: { name: string; kind: DeckKind; list: string }) => void;
 }

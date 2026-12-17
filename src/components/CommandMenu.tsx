@@ -32,6 +32,7 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
                         ['New horde deck', () => ui.editDeckList(null, 'horde')],
                         ['New custom card', () => ui.editCustom(null)],
                         ['Import edited cards from a PDF', () => ui.importPdf()],
+                        ['Deck covers from a PDF (class cards, How to Play cards)', () => ui.pickCovers()],
                       ]),
                   ['Role guide: Attacker, Support, Sweeper, Defender', () => ui.openRoles()],
                   ['Go to board', () => ui.setTab('board')],
