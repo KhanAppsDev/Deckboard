@@ -59,6 +59,8 @@ export interface Scan {
   print: Uint8Array;
   /** small color fingerprint, to recognize an untouched Scryfall picture */
   look: Uint8Array;
+  /** from a Card Conjurer file: only the art, not a full card picture */
+  artOnly?: string;
 }
 
 const OPS_SAVE = 10, OPS_RESTORE = 11, OPS_TRANSFORM = 12, OPS_PAINT_IMAGE = 85;
@@ -338,6 +340,8 @@ export interface Reading {
   flavor: string;
   power?: string;
   toughness?: string;
+  /** exact mana cost, when the source has it (Card Conjurer files) */
+  manaCost?: string;
   /** colors read from the card frame: W/U/B/R/G letters, 'gold' (multicolor), 'C' (artifact/colorless), or null if unsure */
   frame?: string[] | 'gold' | null;
   /** the small print at the bottom left: rarity, collector number, set, and the original card's name */
@@ -765,6 +769,12 @@ export function fit(r: Reading, c: Card): Guess {
     if (so.length >= 4 && names.some((n) => simple(n).startsWith(so) || so.includes(simple(n)))) s = Math.max(s, 0.9);
     guesses.push({ key: c.key, score: s * 0.96, why: `small print names "${o}"` });
   }
+  // same rules text (a renamed card you didn't rewrite), with matching cost and type
+  if (r.rules && c.oracle) {
+    const tx = similar(modernize(r.rules, r.name), modernize(c.oracle, c.name));
+    const bonus = (r.manaCost && r.manaCost === c.manaCost ? 0.06 : 0) + (similar(r.typeLine, c.typeLine) > 0.9 ? 0.04 : 0);
+    if (tx > 0.5) guesses.push({ key: c.key, score: Math.min(0.95, tx * 0.85 + bonus), why: tx > 0.9 ? 'same rules text' : 'similar rules text' });
+  }
   const st = Math.max(...names.map((n) => similar(r.name, n)));
   guesses.push({ key: c.key, score: st, why: st > 0.97 ? 'same name' : `name looks like "${c.name}"` });
   const best = guesses.sort((a, b) => b.score - a.score)[0];
@@ -860,7 +870,8 @@ export function diff(r: Reading, c: Card): string[] {
   // old printings say things the old way ("comes into play", "spells you play"); flavor text may have been read in too
   if (r.rules && !sameRules(c.oracle, r.rules, c.name, r.name)) ch.push('text');
   if (r.power && c.power != null && (r.power !== c.power || r.toughness !== c.toughness)) ch.push('P/T');
-  if (colorChange(r, c)) ch.push('colors');
+  if (r.manaCost != null && r.manaCost.replace(/\s/g, '') !== c.manaCost.replace(/\s/g, '')) ch.push('cost');
+  else if (r.manaCost == null && colorChange(r, c)) ch.push('colors');
   return ch;
 }
 
@@ -959,7 +970,8 @@ export function bestDeck(readings: Reading[], decks: Deck[], db: DB): { id: stri
 
 /* ---------------- step 4: images for the new card ---------------- */
 
-export function cardImages(scan: Scan) {
+export function cardImages(scan: Scan): { cover?: string; normal?: string; small?: string; art: string } {
+  if (scan.artOnly) return { art: scan.artOnly };
   const cv = scan.canvas;
   const jpeg = (c: HTMLCanvasElement, q = 0.85) => c.toDataURL('image/jpeg', q);
   const [x0, y0, x1, y1] = FRAME.art;
@@ -984,4 +996,71 @@ export function groupCopies(scans: Scan[]): Map<number, number[]> {
     else reps.push(s), groups.set(s.id, []);
   }
   return groups;
+}
+
+/* ---------------- Card Conjurer saved cards ---------------- */
+
+/** Card Conjurer's text codes → plain text: {i}{/i}, {flavor}, {lns}, {bar}, font and size codes. */
+function ccText(s: string): { text: string; flavor: string } {
+  let t = (s ?? '').replace(/\{(lns|line|bar|divider)\}/gi, '\n').replace(/\/\/\//g, '{flavor}').replace(/\/\//g, '\n');
+  let flavor = '';
+  const fi = t.search(/\{(flavor|oldflavor)\}/i);
+  if (fi >= 0) (flavor = t.slice(fi)), (t = t.slice(0, fi));
+  const clean = (x: string) =>
+    x
+      .replace(/\{\/?[a-z][a-z0-9.\-]*\}/gi, (m) => (/^\{(\d+|[wubrgcxyzsqt]|[wubrg2]\/[wubrgp]|e|chaos|untap|tk|planeswalker|pw)\}$/i.test(m) ? m.toUpperCase() : ''))
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n\s+/g, '\n')
+      .trim();
+  return { text: clean(t), flavor: clean(flavor) };
+}
+
+/** Read a "saved-cards.cardconjurer" file (Card Conjurer › Import/Save › Download all saved cards): exact text, cost and art. */
+export async function readCardConjurer(file: File): Promise<{ scans: Scan[]; readings: Map<number, Reading> }> {
+  const raw = JSON.parse(await file.text());
+  const items: { key: string; data: any }[] = Array.isArray(raw) ? raw.map((x: any) => (x && x.data ? x : { key: x?.text?.title?.text ?? '', data: x })) : [{ key: raw?.text?.title?.text ?? '', data: raw }];
+  const scans: Scan[] = [];
+  const readings = new Map<number, Reading>();
+  for (const { key, data } of items) {
+    const t = data?.text ?? {};
+    const name = ccText(t.title?.text ?? key).text.replace(/\n/g, ' ');
+    if (!name) continue;
+    const rules = ccText(t.rules?.text ?? '');
+    const pt = ccText(t.pt?.text ?? '').text.match(/^(\S+)\s*\/\s*(\S+)$/);
+    const mana = ccText(t.mana?.text ?? '').text.replace(/\s/g, '').toUpperCase();
+    const art: string | undefined = typeof data.artSource === 'string' && !/blank\.png$/.test(data.artSource) ? data.artSource : undefined;
+    const thumbC = document.createElement('canvas');
+    thumbC.width = 160;
+    thumbC.height = 117;
+    let thumb = '';
+    let artUrl = art ?? '';
+    if (art) {
+      // keep the art small enough to store: re-encode it as a 520px JPEG when the browser can read it
+      await new Promise<void>((res) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          try {
+            const w = Math.min(520, img.naturalWidth), h = Math.round((img.naturalHeight / img.naturalWidth) * w);
+            const c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            c.getContext('2d')!.drawImage(img, 0, 0, w, h);
+            artUrl = c.toDataURL('image/jpeg', 0.85);
+            thumbC.getContext('2d')!.drawImage(img, 0, 0, 160, 117);
+            thumb = thumbC.toDataURL('image/jpeg', 0.8);
+          } catch {
+            thumb = art;
+          }
+          res();
+        };
+        img.onerror = () => res();
+        img.src = art.startsWith('/') ? 'https://cardconjurer.app' + art : art;
+      });
+    }
+    const id = scans.length;
+    scans.push({ id, page: 0, canvas: thumbC, thumb, print: new Uint8Array(352), look: new Uint8Array(1056).map((_, i) => (i * 37 + id * 101) % 256), artOnly: artUrl || undefined });
+    readings.set(id, { name, typeLine: ccText(t.type?.text ?? '').text.replace(/\n/g, ' ').replace(/\s+-\s+/, ' — '), rules: rules.text, flavor: rules.flavor, power: pt?.[1], toughness: pt?.[2], manaCost: mana || undefined, credit: { raw: '' }, frame: null });
+  }
+  return { scans, readings };
 }

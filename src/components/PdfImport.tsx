@@ -4,8 +4,8 @@ import { toast } from 'sonner';
 import type { Card, Entry } from '../lib/types';
 import { lookupNames } from '../lib/scryfall';
 import { useStore } from '../lib/store';
-import { cardKeyFor, detectKeywords, normName, splitTypeLine } from '../lib/cardutil';
-import { isClassTitle, bestDeck, cardImages, cardWords, matchPictures, readingOf, colorChange, swapCost, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
+import { cardKeyFor, detectKeywords, normName, parseManaCost, splitTypeLine } from '../lib/cardutil';
+import { readCardConjurer, isClassTitle, bestDeck, cardImages, cardWords, matchPictures, readingOf, colorChange, swapCost, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
 import { ManaCost } from './bits';
 import { snapshot } from '../lib/changes';
 
@@ -56,13 +56,17 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
   }, [target]);
 
   async function run(file: File) {
-    setFileName(file.name.replace(/\.pdf$/i, ''));
+    setFileName(file.name.replace(/\.(pdf|cardconjurer|json)$/i, ''));
     const say = (msg: string, frac: number) => !cancelled.current && setStage({ kind: 'working', msg, frac });
     try {
-      say('Opening the PDF', 0);
-      const found = await extractScans(file, (m, f) => say(m, f * 0.15));
-      if (!found.length) throw new Error("Couldn't find any card pictures in this PDF.");
-      const g = groupCopies(found);
+      // Card Conjurer's saved-cards file: exact text and costs, no reading needed
+      const cc = /\.(cardconjurer|json)$/i.test(file.name);
+      if (cc) setLook('frame');
+      say(cc ? 'Opening your Card Conjurer cards' : 'Opening the PDF', 0);
+      const ccData = cc ? await readCardConjurer(file) : null;
+      const found = ccData ? ccData.scans : await extractScans(file, (m, f) => say(m, f * 0.15));
+      if (!found.length) throw new Error(cc ? 'No saved cards in this file.' : "Couldn't find any card pictures in this PDF.");
+      const g = ccData ? new Map(found.map((x) => [x.id, [] as number[]])) : groupCopies(found);
       const words = cardWords(Object.values(db.cards));
       const known = new Set<string>();
       for (const c of Object.values(db.cards)) [...c.types, ...c.subtypes, ...c.supertypes].forEach((t) => known.add(t));
@@ -71,11 +75,11 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
       const candidates = db.decks.filter((d) => !d.hidden || d.id === deckId);
       const pool = new Map<string, Card>();
       for (const d of deckId ? candidates.filter((x) => x.id === deckId) : candidates) for (const c of deckCards(d, db)) if (!/\bbasic\b/i.test(c.typeLine)) pool.set(c.key, c);
-      const pics = await matchPictures(found, reps, [...pool.values()], (n, t) => say(`Comparing with your cards' pictures (${n} of ${t})`, 0.15 + 0.2 * (n / t)));
-      const rd = new Map<number, Reading>();
+      const pics = ccData ? new Map<number, string>() : await matchPictures(found, reps, [...pool.values()], (n, t) => say(`Comparing with your cards' pictures (${n} of ${t})`, 0.15 + 0.2 * (n / t)));
+      const rd = new Map<number, Reading>(ccData?.readings ?? []);
       for (const [id, key] of pics) rd.set(id, readingOf(pool.get(key)!));
       // 2. everything else was changed (or is a different printing): read it
-      const toRead = reps.filter((id) => !pics.has(id));
+      const toRead = ccData ? [] : reps.filter((id) => !pics.has(id));
       if (toRead.length) {
         say('Loading the text reader (first time takes a few seconds)', 0.35);
         const reader = await makeReader();
@@ -162,7 +166,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
           const img = cardImages(scans[p.scan]);
           const tl = splitTypeLine(r.typeLine || 'Creature');
           card = {
-            key: '', name: r.name.trim(), manaCost: '', cmc: 0, typeLine: r.typeLine || 'Creature', types: tl.types, subtypes: tl.subtypes, supertypes: tl.supertypes,
+            key: '', name: r.name.trim(), manaCost: r.manaCost ?? '', cmc: r.manaCost ? parseManaCost(r.manaCost).cmc : 0, typeLine: r.typeLine || 'Creature', types: tl.types, subtypes: tl.subtypes, supertypes: tl.supertypes,
             power: r.power, toughness: r.toughness, oracle: r.rules, keywords: detectKeywords(r.rules), colors: Array.isArray(r.frame) ? r.frame : [], colorIdentity: Array.isArray(r.frame) ? r.frame : [],
             imageSmall: img.small, imageNormal: img.normal, imageArt: img.art, isCustom: true,
           };
@@ -194,7 +198,12 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
       const pics = { imageSmall: look === 'picture' ? img.small : undefined, imageNormal: img.normal, imageArt: img.art, cropArt: undefined };
       // a color swap read from the frame: new colors, and the cost swapped when it's simple ({4}{G} → {4}{W})
       const cc = colorChange(r, orig);
-      const recolor = Array.isArray(cc) ? { colors: cc, colorIdentity: cc, manaCost: swapCost(orig.manaCost, orig.colors, cc) ?? orig.manaCost } : {};
+      const exact = r.manaCost != null ? parseManaCost(r.manaCost) : null;
+      const recolor = exact
+        ? { manaCost: r.manaCost!, cmc: exact.cmc, colors: exact.colors, colorIdentity: exact.colors }
+        : Array.isArray(cc)
+          ? { colors: cc, colorIdentity: cc, manaCost: swapCost(orig.manaCost, orig.colors, cc) ?? orig.manaCost }
+          : {};
       let card: Card;
       if (p.kind === 'edited') {
         const typeLine = r.typeLine || orig.typeLine;
@@ -254,11 +263,11 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
           {stage.kind === 'pick' && (
             <div className="flex-1 grid place-items-center p-6">
               <div className="max-w-md text-center">
-                <button className="btn btn-primary text-[15px] px-5 h-11" onClick={() => fileRef.current?.click()}>Choose a PDF…</button>
+                <button className="btn btn-primary text-[15px] px-5 h-11" onClick={() => fileRef.current?.click()}>Choose a PDF or Card Conjurer file…</button>
                 <input
                   ref={fileRef}
                   type="file"
-                  accept="application/pdf,.pdf"
+                  accept="application/pdf,.pdf,.cardconjurer,.json"
                   hidden
                   data-testid="pdf-input"
                   onChange={(e) => {
@@ -270,7 +279,8 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
                 <ul className="text-mute text-[12.5px] mt-5 text-left list-disc pl-5 space-y-1">
                   <li>Works with PDFs where each card is its own picture, like the ones proxy makers export.</li>
                   <li>The small print at the bottom of each card often names the original card. That's how most matches are found.</li>
-                  <li>Mana symbols can't be read reliably, so mana costs stay as the original card's. You can fix any card afterwards.</li>
+                  <li>Mana symbols can't be read from a PDF, so mana costs stay as the original card's.</li>
+                  <li><b>Best accuracy:</b> in Card Conjurer, use <i>Import/Save › Download all saved cards</i> and pick that <code>saved-cards.cardconjurer</code> file here. Names, costs and text come through exactly.</li>
                   <li>Reading takes about a second per card, all on your device.</li>
                 </ul>
               </div>
@@ -506,8 +516,8 @@ function Detail({ p, scan, orig, onEdit }: { p: Plan; scan: Scan; orig?: Card; o
         <div className="col-span-6 sm:col-span-2 flex flex-col gap-1">
           <span className="label">Mana cost</span>
           <div className="flex items-center gap-2 h-8">
-            {orig ? <ManaCost cost={(() => { const cc = colorChange(r, orig); return Array.isArray(cc) ? swapCost(orig.manaCost, orig.colors, cc) ?? orig.manaCost : orig.manaCost; })()} /> : '–'}
-            <img src={cost} className="h-6 ml-auto rounded" alt="Mana cost on the card" title="As printed on your card" />
+            {r.manaCost != null ? <ManaCost cost={r.manaCost} /> : orig ? <ManaCost cost={(() => { const cc = colorChange(r, orig); return Array.isArray(cc) ? swapCost(orig.manaCost, orig.colors, cc) ?? orig.manaCost : orig.manaCost; })()} /> : '–'}
+            {!scan.artOnly && <img src={cost} className="h-6 ml-auto rounded" alt="Mana cost on the card" title="As printed on your card" />}
           </div>
         </div>
         <label className="col-span-6 flex flex-col gap-1">
