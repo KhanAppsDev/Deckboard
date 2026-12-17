@@ -70,4 +70,5 @@ for (const c of all) {
 mkdirSync(OUT, { recursive: true });
 writeFileSync(`${OUT}/cards.json`, JSON.stringify(cards));
 writeFileSync(`${OUT}/meta.json`, JSON.stringify({ fetched: Date.now(), scryfall: list.updated_at, n: cards.length }));
+if (process.env.GITHUB_OUTPUT) (await import('node:fs')).appendFileSync(process.env.GITHUB_OUTPUT, 'updated=1\n');
 console.log(`wrote ${cards.length} cards, ${(JSON.stringify(cards).length / 1e6).toFixed(1)} MB`);

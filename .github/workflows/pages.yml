@@ -7,7 +7,7 @@ on:
   schedule:
     - cron: '23 9 * * *'
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -23,15 +23,22 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # card data: one Scryfall bulk download a week, kept in the Actions cache between deploys
-      - id: week
-        run: echo "w=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: public/data
-          key: scryfall-bulk-${{ steps.week.outputs.w }}
-          restore-keys: scryfall-bulk-
-      - run: node scripts/bulk.mjs
+      # card data lives in the bulk-data branch (one commit, replaced weekly); refreshed from Scryfall's bulk export when over a week old
+      - name: Restore card data
+        run: |
+          mkdir -p public/data
+          git fetch --depth 1 origin bulk-data && git archive FETCH_HEAD | tar -x -C public/data || echo "no saved card data yet"
+      - id: bulk
+        run: node scripts/bulk.mjs
+      - name: Save card data
+        if: steps.bulk.outputs.updated == '1'
+        run: |
+          cd public/data
+          git init -q -b bulk-data
+          git -c user.name=deckboard-bot -c user.email=bot@users.noreply.github.com add -A
+          git -c user.name=deckboard-bot -c user.email=bot@users.noreply.github.com commit -qm "Card data from Scryfall bulk export"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:bulk-data
+          rm -rf .git
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
