@@ -4,6 +4,7 @@
  * horde decks around a race (Goblin, Zombie…). Ideas are scored with the same role and
  * difficulty model as your real decks, and never repeat a type + colors already in your pool.
  */
+import { teamJob } from './jobs';
 import type { Axis, Card, DB, Deck, Settings } from './types';
 import { AXES } from './types';
 import { fromScryfall } from './scryfall';
@@ -144,6 +145,8 @@ export interface Idea {
   theme?: Theme;
   /** the mechanic that makes this deck play differently */
   angle?: string;
+  /** what the deck does for the team within its role */
+  job?: { label: string; line: string; n: number; fresh: boolean };
   /** an out-of-the-box mechanic idea for this class */
   twist?: string;
   lab?: string;
@@ -275,10 +278,10 @@ export const MECHANICS: { label: string; re: RegExp }[] = [
 /** Which invented class each mechanic points toward: a real class leaning on it is halfway there. */
 export const ANGLE_CLASS: Record<string, string> = {
   tokens: 'Summoner', '+1/+1 counters': 'Chieftain', '-1/-1 counters': 'Occultist', 'blink (exile and return)': 'Mesmer', reanimation: 'Necromancer',
-  sacrifice: 'Witch Doctor', 'death triggers': 'Reaper', spellslinging: 'Invoker', 'card draw engines': 'Arcanist', 'lifegain payoffs': 'Templar',
+  sacrifice: 'Witchdoctor', 'death triggers': 'Reaper', spellslinging: 'Invoker', 'card draw engines': 'Arcanist', 'lifegain payoffs': 'Templar',
   equipment: 'Battlemage', auras: 'Paladin', enchantments: 'Hierophant', artifacts: 'Puppeteer', landfall: 'Geomancer', flying: 'Aeromancer',
   'tap and freeze': 'Cryomancer', bounce: 'Tidecaller', 'graveyard value': 'Medium', deathtouch: 'Slayer', fight: 'Gladiator', goad: 'Champion',
-  'attack triggers': 'Raider', 'treasure and food': 'Smuggler', copying: 'Blue Mage', pingers: 'Gunslinger', 'scry and top of library': 'Astronomer', transform: 'Skinwalker',
+  'attack triggers': 'Raider', 'treasure and food': 'Smuggler', copying: 'Copycat', pingers: 'Gunslinger', 'scry and top of library': 'Astronomer', transform: 'Skinwalker',
 };
 
 /** The mechanic the most of these cards share (at least 20% of them), if any. */
@@ -545,6 +548,13 @@ export async function brainstorm(
         shares: best.shares,
         fit: best.fit,
         angle,
+        job: (() => {
+          const j = teamJob(all.map((p) => p.card), role);
+          if (!j) return undefined;
+          // does one of your decks already do this job in this role?
+          const fresh = !db.decks.some((d) => d.kind === 'player' && teamJob(d.entries.map((e) => db.cards[e.key]).filter(Boolean), role)?.job.id === j.job.id);
+          return { label: j.job.label, line: j.job.line, n: j.n, fresh };
+        })(),
         twist: th.twist,
         lab: th.lab,
         from: th.from,

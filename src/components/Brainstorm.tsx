@@ -7,6 +7,7 @@ import { type Session, brainstorm, buildHorde, parseColors, CLASSES, CONCEPTS, t
 import { ManaCost, CardTile, hoverProps } from './bits';
 import { deckRole } from '../lib/analysis';
 import { ROLE_INFO } from '../lib/roles';
+import { JOBS, teamJob } from '../lib/jobs';
 import { AXIS_FULL } from '../lib/types';
 
 const ROLES: Axis[] = ['atk', 'sup', 'ctl', 'def'];
@@ -39,6 +40,9 @@ export function BrainstormView() {
   const { scores } = useStore();
   const yours = (r: Axis) => db.decks.filter((d) => d.kind === 'player' && scores.get(d.id) && deckRole(scores.get(d.id)!).primary === r).map((d) => d.name);
 
+  /** your decks whose main role is r and whose main job in it is this one */
+  const jobDecks = (r: Axis, id: string) =>
+    db.decks.filter((d) => d.kind === 'player' && scores.get(d.id) && deckRole(scores.get(d.id)!).primary === r && teamJob(d.entries.map((e) => db.cards[e.key]).filter(Boolean), r)?.job.id === id).map((d) => d.name);
   const say = (l: string) => setLog((x) => [...x, l]);
   /** keep: continue the current run (More ideas) instead of cancelling it and starting over */
   async function go(fn: (signal: AbortSignal) => Promise<void>, keep = false) {
@@ -150,7 +154,7 @@ export function BrainstormView() {
                     ['invented', 'Invented'],
                   ] as const
                 ).map(([v, l]) => (
-                  <Chip key={v} on={style === v} onClick={() => setStyle(v)} title={v === 'invented' ? 'MMO-style classes like Totem Warden or Chronomancer, each with its own mechanic' : undefined}>
+                  <Chip key={v} on={style === v} onClick={() => setStyle(v)} title={v === 'invented' ? 'MMO-style classes like Totemist or Chronomancer, each with its own mechanic' : undefined}>
                     {l}
                   </Chip>
                 ))}
@@ -211,6 +215,20 @@ export function BrainstormView() {
                 <ul className="list-disc pl-5 mt-1.5 space-y-0.5">
                   {ROLE_INFO[role].traits.map((t) => <li key={t}>{t}</li>)}
                 </ul>
+                <div className="mt-2" data-testid="team-jobs">
+                  <span className="label">What it does for the team</span>
+                  <ul className="mt-1 space-y-0.5">
+                    {JOBS.filter((j) => j.axis === role).map((j) => {
+                      const who = jobDecks(role, j.id);
+                      return (
+                        <li key={j.id} title={j.line}>
+                          <b>{j.label}</b>
+                          <span className="text-mute"> · {who.length ? `your ${who.join(', ')}` : 'none of your decks yet'}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
                 <p className="mt-1.5 text-mute">{ROLE_INFO[role].shape}{yours(role).length ? ` Yours: ${yours(role).join(', ')}.` : ''}</p>
                 <button className="mt-1.5 underline decoration-dotted" style={{ color: AXIS_COLOR[role] }} onClick={() => ui.openRoles(role)}>See example cards →</button>
               </div>
@@ -397,6 +415,13 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
             </li>
           ))}
         </ul>
+        {idea.job && (
+          <p className="mt-2 text-[13px]" data-testid="job">
+            <span className="label mr-1.5">For the team</span>
+            <b>{idea.job.label}</b>
+            <span className="text-mute"> · {idea.job.line} ({idea.job.n} cards do it{idea.job.fresh ? '; none of your decks do this yet' : ''})</span>
+          </p>
+        )}
         {idea.angle && (
           <p className="mt-2 text-[13px]">
             <span className="label mr-1.5">Angle</span>
