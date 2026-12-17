@@ -9,6 +9,7 @@ import { ART, CLASS_HOME, ELEMENTS as FLAVORS, OTAG } from './homecolors';
 import type { Axis, Card, DB, Deck, Settings } from './types';
 import { AXES } from './types';
 import { fromScryfall, sfFetch } from './scryfall';
+import { localCreatureTypes, localSearch } from './localcards';
 import { INVENTED, CLASS_EXTRA, DESIGN_LAB, ELEMENTS, ELEMENT_CLASS } from './classes';
 import { hasEvasion, autoTags, deckStats, hordeDifficulty, scaledScores, TAG_BY_ID, HORDE_TIERS } from './analysis';
 
@@ -75,6 +76,20 @@ async function search(q: string, pages = 1, signal?: AbortSignal): Promise<any[]
   return (await searchT(q, pages, signal)).cards;
 }
 async function searchT(q: string, pages = 1, signal?: AbortSignal): Promise<{ cards: any[]; total: number }> {
+  // the site's weekly copy of Scryfall answers most searches without asking Scryfall at all
+  const local = await localSearch(q, pages);
+  if (local) return local;
+  try {
+    return await liveSearch(q, pages, signal);
+  } catch (e: any) {
+    // Scryfall busy: answer from the local copy anyway, without the art/oracle tag parts
+    if (e?.name === 'AbortError') throw e;
+    const lenient = await localSearch(q, pages, true);
+    if (lenient) return lenient;
+    throw e;
+  }
+}
+async function liveSearch(q: string, pages = 1, signal?: AbortSignal): Promise<{ cards: any[]; total: number }> {
   let total = 0;
   let url: string | null = `${API}/cards/search?order=edhrec&unique=cards&q=${encodeURIComponent(q + ' game:paper -is:funny')}`;
   const out: any[] = [];
@@ -92,9 +107,10 @@ async function searchT(q: string, pages = 1, signal?: AbortSignal): Promise<{ ca
 
 let typesP: Promise<Set<string>> | null = null;
 function creatureTypes(): Promise<Set<string>> {
-  typesP ??= sfFetch(`${API}/catalog/creature-types`)
-    .then((r) => r.json())
-    .then((j) => new Set<string>(j.data ?? []))
+  // from the site's own card data first; Scryfall's catalog only if that's missing
+  typesP ??= localCreatureTypes()
+    .then((local) => local ?? sfFetch(`${API}/catalog/creature-types`).then((r) => r.json()).then((j) => j.data ?? []))
+    .then((list: string[]) => new Set<string>(list))
     .catch(() => ((typesP = null), new Set<string>()));
   return typesP;
 }

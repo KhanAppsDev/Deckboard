@@ -1,0 +1,63 @@
+// Weekly card data from Scryfall's bulk export (https://scryfall.com/docs/api/bulk-data).
+// Run by the deploy workflow at most once a week (cached between runs), so the site
+// searches its own copy instead of asking Scryfall for every Brainstorm query.
+// Writes public/data/cards.json (trimmed Oracle Cards) and public/data/meta.json.
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+
+const OUT = 'public/data';
+const HEADERS = { 'User-Agent': 'Deckboard/1.0 (personal deck tool; github.com/KhanAppsDev/Deckboard)', Accept: 'application/json' };
+
+if (existsSync(`${OUT}/meta.json`) && process.env.FORCE !== '1') {
+  const m = JSON.parse(readFileSync(`${OUT}/meta.json`, 'utf8'));
+  if (Date.now() - m.fetched < 7 * 24 * 3600 * 1000) {
+    console.log(`card data from ${new Date(m.fetched).toISOString()} is under a week old: keeping it`);
+    process.exit(0);
+  }
+}
+
+let list, all;
+try {
+  list = await (await fetch('https://api.scryfall.com/bulk-data/oracle-cards', { headers: HEADERS })).json();
+  console.log(`downloading ${list.name}, ${(list.size / 1e6).toFixed(0)} MB, updated ${list.updated_at}`);
+  all = await (await fetch(list.download_uri, { headers: HEADERS })).json();
+} catch (e) {
+  // Scryfall unreachable: keep last week's copy rather than failing the deploy
+  console.warn('bulk download failed:', e.message);
+  process.exit(existsSync(`${OUT}/cards.json`) ? 0 : 1);
+}
+
+// images: https://cards.scryfall.io/<size>/<face>/a/b/<id>.jpg?<stamp>  →  keep "<face>/a/b/<id>.jpg?<stamp>"
+const img = (u) => (u?.normal ? u.normal.replace(/^https:\/\/cards\.scryfall\.io\/normal\//, '') : undefined);
+const face = (f) => ({ n: f.name, m: f.mana_cost || undefined, t: f.type_line, o: f.oracle_text || undefined, c: f.colors, p: f.power, d: f.toughness, l: f.loyalty, i: img(f.image_uris), f: f.flavor_text || undefined });
+const cards = [];
+for (const c of all) {
+  if (!c.games?.includes('paper')) continue;
+  if (['funny', 'memorabilia', 'minigame'].includes(c.set_type) && c.layout !== 'token') continue;
+  if (['art_series', 'emblem', 'planar', 'scheme', 'vanguard'].includes(c.layout)) continue;
+  cards.push({
+    id: c.id,
+    n: c.name,
+    m: c.mana_cost || undefined,
+    v: c.cmc,
+    t: c.type_line,
+    o: c.oracle_text || undefined,
+    p: c.power,
+    d: c.toughness,
+    l: c.loyalty,
+    c: c.colors,
+    ci: c.color_identity,
+    k: c.keywords?.length ? c.keywords : undefined,
+    y: c.layout,
+    r: c.rarity,
+    s: c.set,
+    cn: c.collector_number,
+    e: c.edhrec_rank,
+    i: img(c.image_uris),
+    f: c.flavor_text || undefined,
+    cf: c.card_faces?.map(face),
+  });
+}
+mkdirSync(OUT, { recursive: true });
+writeFileSync(`${OUT}/cards.json`, JSON.stringify(cards));
+writeFileSync(`${OUT}/meta.json`, JSON.stringify({ fetched: Date.now(), scryfall: list.updated_at, n: cards.length }));
+console.log(`wrote ${cards.length} cards, ${(JSON.stringify(cards).length / 1e6).toFixed(1)} MB`);
