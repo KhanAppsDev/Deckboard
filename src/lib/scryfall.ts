@@ -1,5 +1,6 @@
 import type { Card } from './types';
 import { cardKeyFor, normName, splitTypeLine } from './cardutil';
+import { localAutocomplete, localByName } from './localcards';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const API = 'https://api.scryfall.com';
@@ -208,9 +209,17 @@ export interface LookupResult {
 
 /** Batch lookup through /cards/collection (75 per request). Exact printings (set + number) when given. */
 export async function lookupCards(reqs: LookupRequest[], onProgress?: (done: number, total: number) => void): Promise<LookupResult> {
-  const unique = [...new Map(reqs.map((r) => [r.ref, r])).values()];
+  const all = [...new Map(reqs.map((r) => [r.ref, r])).values()];
   const found = new Map<string, Card>();
   const notFound: LookupRequest[] = [];
+  // the site's own copy answers name lookups; Scryfall is only asked for exact printings (set + number)
+  const unique: LookupRequest[] = [];
+  for (const r of all) {
+    const local = r.set && r.cn ? undefined : await localByName(r.name).catch(() => undefined);
+    if (local) found.set(r.ref, fromScryfall(local));
+    else unique.push(r);
+  }
+  if (all.length) onProgress?.(found.size, all.length);
   for (let i = 0; i < unique.length; i += 75) {
     const batch = unique.slice(i, i + 75);
     const res = await sfFetch(`${API}/cards/collection`, {
@@ -219,7 +228,16 @@ export async function lookupCards(reqs: LookupRequest[], onProgress?: (done: num
       body: JSON.stringify({
         identifiers: batch.map((r) => (r.set && r.cn ? { set: r.set, collector_number: r.cn } : { name: r.name.split('//')[0].trim() })),
       }),
-    });
+    }).catch(() => null);
+    if (!res || !res.ok) {
+      // Scryfall down: the same cards from the site's copy (its usual printing, not the exact one)
+      for (const r of batch) {
+        const local = await localByName(r.name).catch(() => undefined);
+        if (local) found.set(r.ref, fromScryfall(local));
+        else notFound.push(r);
+      }
+      continue;
+    }
     if (!res.ok) throw new Error(`Scryfall returned ${res.status}`);
     const json = await res.json();
     const byName = new Map<string, any>();
@@ -235,7 +253,7 @@ export async function lookupCards(reqs: LookupRequest[], onProgress?: (done: num
       if (sc) found.set(r.ref, fromScryfall(sc));
       else notFound.push(r);
     }
-    onProgress?.(Math.min(i + 75, unique.length), unique.length);
+    onProgress?.(found.size + notFound.length, all.length);
     if (i + 75 < unique.length) await sleep(120);
   }
   // retry misses by fuzzy name (one at a time, politely)
@@ -261,6 +279,8 @@ export async function lookupNames(names: string[], onProgress?: (done: number, t
 
 export async function autocomplete(q: string): Promise<string[]> {
   if (q.length < 2) return [];
+  const local = await localAutocomplete(q).catch(() => null);
+  if (local) return local;
   const r = await fetch(`${API}/cards/autocomplete?q=${encodeURIComponent(q)}`);
   if (!r.ok) return [];
   return (await r.json()).data ?? [];

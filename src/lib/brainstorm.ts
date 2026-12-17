@@ -141,6 +141,57 @@ export function rolesOf(cards: Card[], settings: Settings, commander?: Card): { 
 
 /* ---------------- ideas ---------------- */
 
+export interface Land {
+  name: string;
+  qty: number;
+  card?: Card;
+  /** why a nonbasic is here */
+  why?: string;
+}
+const BASIC: Record<string, string> = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' };
+/** Which of these colors a land can make: mana symbols it adds, "any color", basic land types it has or fetches. */
+function landColors(c: Card): Set<string> {
+  const o = c.oracle;
+  const out = new Set<string>();
+  if (/any color|mana of any type/i.test(o)) 'WUBRG'.split('').forEach((x) => out.add(x));
+  for (const m of o.matchAll(/add[^.]*?\./gi)) for (const sym of m[0].matchAll(/\{([WUBRG])\}/g)) out.add(sym[1]);
+  for (const [k, n] of Object.entries(BASIC)) if (c.subtypes.includes(n) || new RegExp(`search[^.]*\\b${n}\\b`, 'i').test(o)) out.add(k);
+  return out;
+}
+/**
+ * The 18 lands of a 50-card deck. One color: 18 basics. Two: 9 of each. Three: 4 of each plus 6 lands that fix.
+ * A land that really fits the deck (names its type, or does its mechanic) takes the place of one or two basics.
+ */
+export function manaBase(colors: string, th: Theme, pool: Card[]): Land[] {
+  const cs = colors.toUpperCase().split('').filter((c) => BASIC[c]);
+  if (!cs.length) return [{ name: 'Wastes', qty: 18 }];
+  const ok = pool.filter((c) => c.types.includes('Land') && !c.supertypes.includes('Basic') && c.colorIdentity.every((x) => cs.includes(x)));
+  // synergy: the land names the deck's type or does its mechanic
+  const words = specific(th).flatMap((t) => [t.toLowerCase(), plural(t).toLowerCase()]);
+  const fits = (c: Card) => (th.re?.test(c.oracle.toLowerCase()) ? 'does the deck’s mechanic' : words.some((w) => new RegExp(`\\b${w}\\b`, 'i').test(c.oracle)) ? `cares about ${plural(th.name)}` : '');
+  const synergy = ok.filter((c) => fits(c)).slice(0, 2);
+  const lands: Land[] = synergy.map((c) => ({ name: c.name, qty: 1, card: c, why: fits(c) }));
+  let basics = 18 - lands.length;
+  if (cs.length >= 3) {
+    // fixing: lands that make two or more of the colors, the ones that make all of them first
+    const fixing = ok
+      .filter((c) => !synergy.includes(c))
+      .map((c) => ({ c, n: [...landColors(c)].filter((x) => cs.includes(x)).length }))
+      .filter((x) => x.n >= 2)
+      .sort((a, b) => b.n - a.n)
+      .slice(0, 6)
+      .map((x) => x.c);
+    lands.push(...fixing.map((c) => ({ name: c.name, qty: 1, card: c, why: `makes ${[...landColors(c)].filter((x) => cs.includes(x)).join('')}` })));
+    basics = 18 - lands.length;
+  }
+  // basics split as evenly as possible
+  cs.forEach((c, i) => {
+    const q = Math.floor(basics / cs.length) + (i < basics % cs.length ? 1 : 0);
+    if (q > 0) lands.push({ name: BASIC[c], qty: q });
+  });
+  return lands;
+}
+
 const COLOR_WORD: Record<string, string> = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
 
 export interface Find {
@@ -205,6 +256,8 @@ export interface Idea {
   theme?: Theme;
   /** the mechanic that makes this deck play differently */
   angle?: string;
+  /** the 18 lands: basics, plus lands that fit the theme or fix three colors */
+  lands?: Land[];
   /** Scryfall searches to find the rest of the deck yourself */
   find?: Find[];
   /** an invented class's home colors (WUBRG letters) */
@@ -553,6 +606,10 @@ export async function brainstorm(
     say(`Gathering ${colorName(colors)} ${roleWord(role)} instants and sorceries`);
     const spellPool = (await search(`(t:instant or t:sorcery) id<=${idq}`, 2, signal)).map(fromScryfall).filter((c) => autoTags(c).some((id) => TAG_BY_ID[id]?.axis === role));
 
+    // lands: the nonbasics in these colors, once
+    say(`Gathering ${colorName(colors)} lands`);
+    const landPool = (await search(`t:land -t:basic id<=${idq}`, 2, signal)).map(fromScryfall);
+
     return session(shortlist.map((th) => () => buildTheme(th)), say, signal);
 
     async function buildTheme(th: Theme): Promise<Idea | null> {
@@ -618,6 +675,7 @@ export async function brainstorm(
         similarLegend: similar,
         others: [...new Map(ls.filter((o) => o.cmd.name !== best!.l.cmd.name).map((o) => [o.cmd.name, o.cmd])).values()].slice(0, 3),
         cards: shown.map((p) => p.card),
+        lands: manaBase(colors, th, landPool),
         swaps,
         members: bodies.length,
         total,
@@ -974,6 +1032,7 @@ export function deckListFor(idea: Idea): string {
   const lines: string[] = [];
   if (idea.commander) lines.push('Commander', `1 ${idea.commander.name}`, '', 'Deck');
   for (const c of idea.cards.slice(0, idea.kind === 'player' ? 30 : 40)) lines.push(`1 ${c.name}`);
+  for (const l of idea.lands ?? []) lines.push(`${l.qty} ${l.name}`);
   return lines.join('\n');
 }
 

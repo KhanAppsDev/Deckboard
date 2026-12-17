@@ -244,3 +244,29 @@ export async function localCreatureTypes(): Promise<string[] | null> {
   }
   return [...out].sort();
 }
+
+let byName: Map<string, Local> | null = null;
+const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+/** A card by name (either face of a double-faced card counts), from the site's copy. */
+export async function localByName(name: string): Promise<any | undefined> {
+  const all = await localCards();
+  if (!all) return undefined;
+  if (!byName) {
+    byName = new Map();
+    for (const c of all) {
+      const keys = [c.sc.name, c.sc.name.split(' // ')[0], ...(c.sc.card_faces ?? []).map((f: any) => f.name)];
+      for (const k of keys) if (k && !byName.has(norm(k))) byName.set(norm(k), c);
+    }
+  }
+  return byName.get(norm(name))?.sc;
+}
+/** Card names starting with (or containing) what's typed, most-played first. */
+export async function localAutocomplete(q: string, n = 20): Promise<string[] | null> {
+  const all = await localCards();
+  if (!all) return null;
+  const k = norm(q);
+  if (!k) return [];
+  const starts = all.filter((c) => c.sc.layout !== 'token' && norm(c.sc.name).startsWith(k));
+  const has = all.filter((c) => c.sc.layout !== 'token' && !norm(c.sc.name).startsWith(k) && norm(c.sc.name).includes(k));
+  return [...starts, ...has].slice(0, n).map((c) => c.sc.name);
+}

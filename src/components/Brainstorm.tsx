@@ -547,11 +547,29 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
             </a>
           ))}
         </div>
+        {idea.lands && idea.lands.length > 0 && (
+          <p className="mt-2 text-[12.5px]" data-testid="lands">
+            <span className="label mr-1.5">{idea.lands.reduce((n, l) => n + l.qty, 0)} lands</span>
+            {idea.lands.map((l, i) => (
+              <span key={l.name}>
+                {i ? ' · ' : ''}
+                {l.card ? (
+                  <a className="underline decoration-dotted" href={l.card.scryfallUri} target="_blank" rel="noreferrer" {...hoverProps(l.card)}>
+                    {l.name}
+                  </a>
+                ) : (
+                  `${l.qty} ${l.name}`
+                )}
+                {l.why && <span className="text-mute"> ({l.why})</span>}
+              </span>
+            ))}
+          </p>
+        )}
         <div className="mt-3 flex items-center gap-3">
           <button className="btn" onClick={onStart}>
             Start this deck
           </button>
-          <span className="text-mute text-[11.5px]">Opens a draft list with {idea.commander ? 'the commander and ' : ''}these cards to trim and fill.</span>
+          <span className="text-mute text-[11.5px]">Opens a draft list with {idea.commander ? 'the commander, ' : ''}these cards{idea.lands?.length ? ' and the lands' : ''} to trim and fill.</span>
         </div>
       </div>
     </div>

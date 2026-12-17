@@ -27,8 +27,12 @@ try {
     console.warn(e.message);
     return (await getJson('https://api.scryfall.com/bulk-data')).data.find((x) => x.type === 'oracle_cards');
   });
-  console.log(`downloading ${list.name}, ${(list.size / 1e6).toFixed(0)} MB, updated ${list.updated_at}`);
-  all = await getJson(list.download_uri);
+  // the download link's field name: download_uri in the docs; find it by shape in case it moves
+  const link = list.download_uri ?? Object.values(list).find((v) => typeof v === 'string' && /^https:\/\/data\.scryfall\.io\/.+\.json/.test(v));
+  console.log(`bulk entry fields: ${Object.keys(list).join(', ')}`);
+  console.log(`downloading ${list.name ?? list.type}, ${list.size ? (list.size / 1e6).toFixed(0) + ' MB' : 'size unknown'}, updated ${list.updated_at}: ${link}`);
+  all = await getJson(link);
+  if (!Array.isArray(all)) throw new Error(`expected a list of cards, got ${Object.keys(all).slice(0, 8).join(', ')}`);
 } catch (e) {
   // Scryfall unreachable: keep last week's copy rather than failing the deploy
   console.warn('bulk download failed:', e.message);
