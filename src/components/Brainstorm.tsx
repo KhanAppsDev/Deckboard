@@ -41,13 +41,17 @@ export function BrainstormView() {
   const yours = (r: Axis) => db.decks.filter((d) => d.kind === 'player' && scores.get(d.id) && deckRole(scores.get(d.id)!).primary === r).map((d) => d.name);
 
   const say = (l: string) => setLog((x) => [...x, l]);
-  async function go(fn: (signal: AbortSignal) => Promise<void>) {
-    abort.current?.abort();
-    const ac = new AbortController();
-    abort.current = ac;
+  /** keep: continue the current run (More ideas) instead of cancelling it and starting over */
+  async function go(fn: (signal: AbortSignal) => Promise<void>, keep = false) {
+    let ac = abort.current;
+    if (!keep || !ac || ac.signal.aborted) {
+      abort.current?.abort();
+      ac = new AbortController();
+      abort.current = ac;
+      setLog([]);
+    }
     setBusy(true);
     setErr('');
-    setLog([]);
     try {
       await fn(ac.signal);
     } catch (e: any) {
@@ -268,7 +272,7 @@ export function BrainstormView() {
                     await s.more(5);
                     setIdeas([...s.ideas]);
                     setLeft(s.left);
-                  })
+                  }, true)
                 }
               >
                 {busy ? 'Thinking…' : `More ideas (${left} more to explore)`}

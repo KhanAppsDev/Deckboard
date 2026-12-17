@@ -93,7 +93,17 @@ export function HoverLayer() {
   const w = db.settings.hoverSize;
   useEffect(() => {
     listeners.add(setS);
-    return () => void listeners.delete(setS);
+    // scrolling moves cards out from under a still pointer without a "leave" event: close the preview
+    const hide = () => hover.hide();
+    window.addEventListener('scroll', hide, { capture: true, passive: true });
+    window.addEventListener('wheel', hide, { passive: true });
+    window.addEventListener('blur', hide);
+    return () => {
+      listeners.delete(setS);
+      window.removeEventListener('scroll', hide, { capture: true });
+      window.removeEventListener('wheel', hide);
+      window.removeEventListener('blur', hide);
+    };
   }, []);
   if (!s) return null;
   const h = w * (88 / 63);
