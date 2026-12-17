@@ -3,7 +3,7 @@ import type { Axis, DeckKind } from '../lib/types';
 import { AXES } from '../lib/types';
 import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
-import { brainstorm, buildHorde, parseColors, CLASSES, CONCEPTS, type Theme, colorKey, colorName, COLORS, deckListFor, type Tier, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
+import { type Session, brainstorm, buildHorde, parseColors, CLASSES, CONCEPTS, type Theme, colorKey, colorName, COLORS, deckListFor, type Tier, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
 import { ManaCost, CardTile, hoverProps } from './bits';
 import { deckRole } from '../lib/analysis';
 import { ROLE_INFO } from '../lib/roles';
@@ -24,12 +24,15 @@ export function BrainstormView() {
   const [tier, setTier] = useState<(typeof TIERS)[number]>('Medium');
   const [style, setStyle] = useState<'mix' | 'real' | 'invented'>('mix');
   const [gallery, setGallery] = useState(false);
+  const [gq, setGq] = useState('');
+  const [gAll, setGAll] = useState(false);
   const [cls, setCls] = useState('');
   const [log, setLog] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
-  const [shown, setShown] = useState(4);
+  const sess = useRef<Session | null>(null);
+  const [left, setLeft] = useState(0);
   const [explore, setExplore] = useState<Awaited<ReturnType<typeof exploreClass>> | null>(null);
   const abort = useRef<AbortController | null>(null);
   const pool = useMemo(() => poolOf(db), [db]);
@@ -55,9 +58,11 @@ export function BrainstormView() {
   const runColors = (k = kind, cs = colorKey(colors), g: Goal = k === 'player' ? role : tier, only?: Theme) =>
     go(async (signal) => {
       setIdeas(null);
-      setShown(4);
+      sess.current = null;
       const r = await brainstorm({ kind: k, colors: cs, goal: g, db, settings: db.settings, only, style }, say, signal);
-      setIdeas(r);
+      sess.current = r;
+      setIdeas([...r.ideas]);
+      setLeft(r.left);
     });
   /** Build one theme in one color mix and show its cards (horde for a race, player deck for a class). */
   const buildOne = (th: Theme, cs: string, k: DeckKind, g: Goal) => {
@@ -151,8 +156,16 @@ export function BrainstormView() {
               </Row>
             )}
             {kind === 'player' && gallery && (
+              <div>
+              <div className="flex items-center gap-2 flex-wrap mb-2">
+                <input className="input flex-1 min-w-[180px]" value={gq} onChange={(e) => setGq(e.target.value)} placeholder="Search classes, games or mechanics (e.g. Yu-Gi-Oh, tokens, baker)" />
+                <label className="flex items-center gap-1.5 text-[12px] text-mute cursor-pointer">
+                  <input type="checkbox" className="accent-[var(--accent)]" checked={!gAll} onChange={(e) => setGAll(!e.target.checked)} />
+                  Only {roleWord(role)} classes
+                </label>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[340px] overflow-auto pr-1" data-testid="class-gallery">
-                {CONCEPTS.map((c) => (
+                {CONCEPTS.filter((c) => (gAll || !c.roles || c.roles.includes(role)) && (!gq.trim() || [c.name, c.from, c.blurb, c.angle, c.twist].join(' ').toLowerCase().includes(gq.trim().toLowerCase()))).map((c) => (
                   <button
                     key={c.name}
                     className="text-left rounded-md border border-line p-2 hover:border-[var(--accent)]"
@@ -168,8 +181,11 @@ export function BrainstormView() {
                     </div>
                     <div className="text-[12px] text-mute">{c.blurb}</div>
                     <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--accent)' }}>{c.angle}</div>
+                    {c.twist && <div className="text-[11px] mt-0.5 text-mute italic">New: {c.twist.split(' — ')[0]}</div>}
+                    {c.roles && <div className="text-[10.5px] mt-0.5 text-mute">{c.roles.map(roleWord).join(' · ')}</div>}
                   </button>
                 ))}
+              </div>
               </div>
             )}
             <Row label={kind === 'player' ? 'Role' : 'Difficulty'}>
@@ -232,16 +248,29 @@ export function BrainstormView() {
         {mode === 'colors' && ideas && (
           <div className="mt-5 grid gap-4">
             {!ideas.length && <p className="text-mute">Nothing to suggest here. For a horde, the race needs tokens; for a deck, a few cards in these colors. Try another mix.</p>}
-            {ideas.slice(0, shown).map((idea, i) =>
+            {ideas.map((idea, i) =>
               idea.kit ? (
                 <HordeCard key={idea.type + i} idea={idea} initial={tier} onStart={(built) => start({ ...idea, built })} />
               ) : (
                 <IdeaCard key={idea.type + i} idea={idea} goal={kind === 'player' ? role : tier} onStart={() => start(idea)} />
               ),
             )}
-            {ideas.length > shown && (
-              <button className="btn justify-self-center" onClick={() => setShown((n) => n + 4)}>
-                More ideas ({ideas.length - shown})
+            {left > 0 && (
+              <button
+                className="btn justify-self-center"
+                disabled={busy}
+                data-testid="more-ideas"
+                onClick={() =>
+                  go(async () => {
+                    const s = sess.current;
+                    if (!s) return;
+                    await s.more(5);
+                    setIdeas([...s.ideas]);
+                    setLeft(s.left);
+                  })
+                }
+              >
+                {busy ? 'Thinking…' : `More ideas (${left} more to explore)`}
               </button>
             )}
           </div>
@@ -369,6 +398,15 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
             <span className="label mr-1.5">Angle</span>
             <span style={{ color: 'var(--accent)' }}>{idea.angle}</span>
           </p>
+        )}
+        {idea.twist && (
+          <div className="mt-3 rounded-md border p-2.5 text-[12.5px]" style={{ borderColor: 'var(--accent)', background: 'color-mix(in srgb, var(--accent) 7%, transparent)' }} data-testid="twist">
+            <span className="label" style={{ color: 'var(--accent)' }}>New mechanic idea</span>
+            <p className="mt-1">
+              <b>{idea.twist.split(' — ')[0]}</b>
+              {idea.twist.includes(' — ') && <span className="italic text-mute"> — {idea.twist.split(' — ').slice(1).join(' — ')}</span>}
+            </p>
+          </div>
         )}
         {idea.yours && idea.yours.length > 0 && (
           <div className="mt-3 text-[12.5px]">

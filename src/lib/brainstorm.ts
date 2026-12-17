@@ -7,7 +7,7 @@
 import type { Axis, Card, DB, Deck, Settings } from './types';
 import { AXES } from './types';
 import { fromScryfall } from './scryfall';
-import { INVENTED } from './classes';
+import { INVENTED, CLASS_EXTRA } from './classes';
 import { autoTags, deckStats, hordeDifficulty, scaledScores, TAG_BY_ID, HORDE_TIERS } from './analysis';
 
 const API = 'https://api.scryfall.com';
@@ -144,6 +144,8 @@ export interface Idea {
   theme?: Theme;
   /** the mechanic that makes this deck play differently */
   angle?: string;
+  /** an out-of-the-box mechanic idea for this class */
+  twist?: string;
   /** where an invented class comes from (Path of Exile, WoW…) */
   from?: string;
   /** how to make this deck your own class */
@@ -173,6 +175,10 @@ export interface Theme {
   /** the mechanic, as a test on rules text */
   re?: RegExp;
   art?: string[];
+  /** roles an invented class suits; it only comes up for these */
+  roles?: Axis[];
+  /** an out-of-the-box mechanic of its own */
+  twist?: string;
 }
 
 /** Invented classes (see classes.ts): MMO-inspired, each with its own mechanic and art. */
@@ -186,6 +192,8 @@ export const CONCEPTS: Theme[] = INVENTED.map((c) => ({
   from: c.from,
   re: c.re,
   art: c.art,
+  roles: CLASS_EXTRA[c.name]?.roles,
+  twist: CLASS_EXTRA[c.name]?.twist,
 }));
 
 export const classTheme = (t: string): Theme => ({ name: t, types: [t], extra: `art:"${t.toLowerCase()}"` });
@@ -313,19 +321,51 @@ export function colorSplit(picks: { card: Card; swap?: string; qty?: number }[],
     .join(' · ');
 }
 
+/** Ideas built a batch at a time: the first batch right away, the rest when you ask for more. */
+export interface Session {
+  ideas: Idea[];
+  /** how many candidates are left to build */
+  left: number;
+  more: (n?: number) => Promise<Idea[]>;
+}
+
+function session(cands: (() => Promise<Idea | null>)[], say: (l: string) => void, signal?: AbortSignal): Session {
+  const queue = [...cands];
+  const s: Session = {
+    ideas: [],
+    left: queue.length,
+    async more(n = 5) {
+      const got: Idea[] = [];
+      // keep building until n ideas came out (some candidates turn out too thin) or nothing is left
+      while (got.length < n && queue.length && !signal?.aborted) {
+        const idea = await queue.shift()!();
+        if (idea) got.push(idea);
+      }
+      got.sort((a, b) => b.fit - a.fit);
+      s.ideas = [...s.ideas, ...got];
+      s.left = queue.length;
+      say('Done');
+      return got;
+    },
+  };
+  return s;
+}
+
 export async function brainstorm(
   /** only: build just this theme (a race for hordes; a class, invented class or type list for players) */
   opts: { kind: Deck['kind']; colors: string; goal: Goal; db: DB; settings: Settings; only?: Theme; style?: 'mix' | 'real' | 'invented' },
   say: (line: string) => void,
   signal?: AbortSignal,
-): Promise<Idea[]> {
+): Promise<Session> {
   const { kind, colors, goal, db, settings, only, style = 'mix' } = opts;
   const pool = poolOf(db);
   const idq = colors || 'c';
   const types = await creatureTypes();
-  return kind === 'player' ? playerIdeas() : hordeIdeas();
+  const s = kind === 'player' ? await playerIdeas() : await hordeIdeas();
+  await s.more(5);
+  return s;
 
-  async function playerIdeas(): Promise<Idea[]> {
+  async function playerIdeas(): Promise<Session> {
     const role = goal as Axis;
     say(`Looking for ${colorName(colors)} legends`);
     let raw = await search(`is:commander id=${idq}`, 2, signal);
@@ -349,7 +389,7 @@ export async function brainstorm(
     for (const th of themes) mentions.set(th.name, legends.filter((l) => cares(l.cmd, th)).length);
     const cs = colors.split('').filter(Boolean);
     const balanceOf = (cards: Card[]) => (cs.length <= 1 ? 1 : Math.min(...cs.map((c) => cards.filter((x) => x.colorIdentity.includes(c)).length)) / Math.max(1, ...cs.map((c) => cards.filter((x) => x.colorIdentity.includes(c)).length)));
-    const usable = themes.filter((th) => ((members.get(th.name)?.length ?? 0) >= 5 || (mentions.get(th.name) ?? 0) > 0 || (th.invented && !th.types.length)) && !isTaken(pool, th.name, colors));
+    const usable = themes.filter((th) => (!th.invented || !th.roles || th.roles.includes(role)) && ((members.get(th.name)?.length ?? 0) >= 5 || (mentions.get(th.name) ?? 0) > 0 || (th.invented && !th.types.length)) && !isTaken(pool, th.name, colors));
     const legendsFor = (th: Theme) =>
       legends
         .map((l) => ({ ...l, tribal: cares(l.cmd, th), is: l.cmd.subtypes.some((t) => th.types.includes(t)) }))
@@ -372,27 +412,29 @@ export async function brainstorm(
     const ranked = usable.sort((a, b) => pre(b) - pre(a));
     // always leave room for an invented class or two: the unusual ideas
     // how many real vs invented classes to consider
-    const nReal = style === 'real' ? 9 : style === 'invented' ? 0 : 4;
-    const nInv = style === 'invented' ? 10 : style === 'real' ? 0 : 6;
-    const shortlist = only ? [only] : [...ranked.filter((t) => !t.invented).slice(0, nReal), ...ranked.filter((t) => t.invented).slice(0, nInv)];
+    // ideas are built five at a time, so the pool can be big
+    const nReal = style === 'real' ? 25 : style === 'invented' ? 0 : 10;
+    const nInv = style === 'invented' ? 30 : style === 'real' ? 0 : 20;
+    const keep = new Set([...ranked.filter((t) => !t.invented).slice(0, nReal), ...ranked.filter((t) => t.invented).slice(0, nInv)]);
+    const shortlist = only ? [only] : ranked.filter((t) => keep.has(t));
 
     if (only) members.set(only.name, creatures.filter((c) => isMember(c, only)));
-    if (!shortlist.length) return [];
+    if (!shortlist.length) return session([], say, signal);
     say(`Shortlist: ${shortlist.map((t) => plural(t.name)).join(', ')}`);
 
     // most classes lean on spells as much as bodies: gather the role's instants and sorceries once
     say(`Gathering ${colorName(colors)} ${roleWord(role)} instants and sorceries`);
     const spellPool = (await search(`(t:instant or t:sorcery) id<=${idq}`, 2, signal)).map(fromScryfall).filter((c) => autoTags(c).some((id) => TAG_BY_ID[id]?.axis === role));
 
-    const ideas: Idea[] = [];
-    for (const th of shortlist) {
-      if (signal?.aborted) break;
+    return session(shortlist.map((th) => () => buildTheme(th)), say, signal);
+
+    async function buildTheme(th: Theme): Promise<Idea | null> {
       const theme = th.name;
       say(`Pulling ${colorName(colors)} ${plural(theme)} (by type, text and art) and scoring them as a ${roleWord(role)} deck`);
       const { cards: tr, total } = await searchT(`${themeQuery(th)} id<=${idq} -t:land`, 2, signal);
       const tribe = tr.map(fromScryfall);
       const bodies = tribe.filter((c) => isMember(c, th));
-      if (bodies.length < (only ? 1 : 5)) continue;
+      if (bodies.length < (only ? 1 : 5)) return null;
       let ls = legendsFor(th);
       let similar = false;
       if (!ls.length) {
@@ -411,7 +453,7 @@ export async function brainstorm(
         const fit = 0.75 * r.shares[role] + 0.25 * solo.get(l.cmd)! + (l.tribal ? 12 : 0) + 8 / (1 + (mentions.get(theme) ?? 0)) + 10 * balanceOf(bodies) - (l.close ? 6 : 0) - (similar ? 6 : 0) + (th.invented ? 4 : 0) + (th.invented || (angleOf(bodies) && !usedAngles.has(angleOf(bodies)!.label)) ? 4 : 0);
         if (!best || fit > best.fit) best = { l, ...r, fit };
       }
-      if (!best) continue;
+      if (!best) return null;
       const all = [...picks, ...spellPicks];
       const swaps = Object.fromEntries(all.filter((p) => p.swap).map((p) => [p.card.name, p.swap!]));
       // the deck's mechanical angle: the invented class's own, or what the real class's cards share
@@ -432,7 +474,7 @@ export async function brainstorm(
         const idea = INVENTED.find((c) => c.name === ANGLE_CLASS[found.label]);
         yours.push(idea ? `Push it further into an invented class: ${found.label} ${plural(theme)} are halfway to a ${idea.name} (${idea.fantasy}).` : `Name it after its angle: ${found.label} ${plural(theme)} could be their own class.`);
       }
-      ideas.push({
+      return {
         type: theme,
         theme: th,
         colors,
@@ -448,6 +490,7 @@ export async function brainstorm(
         shares: best.shares,
         fit: best.fit,
         angle,
+        twist: th.twist,
         from: th.from,
         yours,
         why: [
@@ -459,13 +502,11 @@ export async function brainstorm(
           ...topReasons(best.stats, role, cards.length),
         ],
         tweaks: tw.slice(0, 4),
-      });
+      };
     }
-    say('Done');
-    return ideas.sort((a, b) => b.fit - a.fit);
   }
 
-  async function hordeIdeas(): Promise<Idea[]> {
+  async function hordeIdeas(): Promise<Session> {
     const tier = goal as Tier;
     say(`Looking through ${colorName(colors)} creatures`);
     const raw = (await search(only ? `t:creature id<=${idq} (${only.types.map((t) => `t:"${t}"`).join(' or ') || 't:creature'})` : `t:creature id<=${idq}`, 3, signal)).map(fromScryfall);
@@ -483,17 +524,17 @@ export async function brainstorm(
     say(`Races with enough cards: ${list.map(([t]) => plural(t)).join(', ')}`);
     say('Gathering spells that hit everyone and need no choices');
     const general = (await search(`-t:creature -t:land id<=${idq} (o:"all creatures" or o:"each creature" or o:"each player" or o:"each opponent" or o:"creatures you control")`, 2, signal)).map(fromScryfall).filter(noChoices);
-    const ideas: Idea[] = [];
-    for (const [race, cs] of list) {
-      if (signal?.aborted) break;
+    return session(list.map(([race, cs]) => () => buildRace(race, cs)), say, signal);
+
+    async function buildRace(race: string, cs: Card[]): Promise<Idea | null> {
       say(`Finding ${race} tokens and ${plural(race)} spells`);
       const tokens = dedupeTokens((await search(`t:token t:"${race}"`, 1, signal)).map(fromScryfall).filter((c) => c.types.includes('Creature') && c.subtypes.includes(race)));
-      if (!tokens.length) continue; // a horde needs its 60 tokens
+      if (!tokens.length) return null; // a horde needs its 60 tokens
       // on-theme by text or by art (a generic spell with ${race}s in the picture counts too)
       const themed = (await search(`-t:creature -t:land id<=${idq} (o:"${race}" or o:"${plural(race)}" or art:"${race.toLowerCase()}")`, 2, signal)).map(fromScryfall).filter(noChoices);
       const kit: HordeKit = { race, colors, tokens, creatures: cs, spells: [...themed, ...general.filter((g) => !themed.some((t) => t.name === g.name))] };
       const built = buildHorde(kit, tier, settings);
-      ideas.push({
+      return {
         type: race,
         colors,
         kind,
@@ -505,10 +546,8 @@ export async function brainstorm(
         fit: 100 - 20 * Math.abs(built.horde.score - TIER_TARGET[tier]) + Math.min(15, cs.length) + Math.min(10, themed.length * 2) + 25 * spread(cs) - (built.horde.tier === tier ? 0 : 40),
         why: [`${cs.length} ${colorName(colors)} ${plural(race)}`, ...(want.length > 1 ? [colorSplit([...built.creatures, ...built.spells], colors)] : []), `${tokens.length} ${race} token${tokens.length === 1 ? '' : 's'} to pick from`, `${themed.length} on-theme spells (text or art)`],
         tweaks: built.horde.tier !== tier ? [`Its tokens can't quite reach ${tier}: it plays ${built.horde.tier} at best.`] : [],
-      });
+      };
     }
-    say('Done');
-    return ideas.sort((a, b) => b.fit - a.fit);
   }
 }
 
