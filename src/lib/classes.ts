@@ -318,3 +318,56 @@ k('Plague Doctor', 'everyday trades', 'spreads a slow, certain sickness', 'Toxic
 k('Jailer', 'everyday trades', 'locks the worst of the horde away', 'Detain', [], `o:detain`, /detain/, ['prison', 'cell'], ['ctl'], 'Lockdown — Your detain effects last until this leaves the battlefield.');
 k('Prophet', 'everyday trades', 'knows what’s coming and when', 'Miracles: cheap when drawn at the right time', [], `keyword:miracle`, /miracle/, ['prophecy', 'vision'], ['ctl', 'sup'], 'Prophecy — You may look at the top card of your library any time. If it’s an instant, you may cast it for its miracle cost.');
 k('Collector', 'everyday trades', 'needs one of every kind', 'Domain and card-type variety', [], `o:domain or o:"basic land types among"`, /domain|basic land types among/, ['collection', 'curio'], ['sup', 'atk'], 'Complete Set — If you control permanents of five different card types, each teammate draws a card at your upkeep.');
+
+/* ---------------- elements (Pokémon types) ---------------- */
+
+/** Pokémon-style elements, read from a deck’s card names, types and rules text. */
+export const ELEMENTS: { name: string; color: string; re: RegExp; query: string }[] = [
+  { name: 'Fire', color: '#EE8130', re: /\bfire|flame|burn|blaze|ember|inferno|magma|lava|pyro|scorch/, query: 'o:fire or o:flame or o:burn or art:fire or art:flames' },
+  { name: 'Water', color: '#6390F0', re: /\bwater|\bsea\b|tide|wave|ocean|flood|drown|kraken|merfolk|island/, query: 'o:sea or o:tide or o:wave or art:ocean or art:water' },
+  { name: 'Grass', color: '#7AC74C', re: /\bplant|seed|bloom|vine|leaf|sprout|flower|saproling|treefolk|forest/, query: 'o:plant or o:saproling or art:flower or art:vines' },
+  { name: 'Electric', color: '#F7D02C', re: /lightning|thunder|storm|shock|spark|electric|volt|static|jolt/, query: 'o:lightning or o:thunder or o:storm or o:shock or art:lightning' },
+  { name: 'Ice', color: '#96D9D6', re: /\bice\b|\bicy|frost|freez|\bsnow|cold|glacial|hail|blizzard|stun counter/, query: 'o:ice or o:frost or o:freeze or t:snow or art:ice' },
+  { name: 'Fighting', color: '#C22E28', re: /\bfights?\b|brawl|punch|duel|martial|monk/, query: 'o:fights or t:monk or art:martial-arts' },
+  { name: 'Poison', color: '#A33EA1', re: /poison|toxic|infect|venom|-1\/-1|plague|blight|wither/, query: 'keyword:toxic or keyword:infect or o:poison or o:"-1/-1 counter" or art:poison' },
+  { name: 'Ground', color: '#E2BF65', re: /landfall|\bearth|quake|\bsand|desert|\bmud\b|land enters/, query: 'o:landfall or o:earth or art:earthquake or art:desert' },
+  { name: 'Flying', color: '#A98FF3', re: /\bflying\b|\bwind\b|\bsky|feather|gust|soar|bird/, query: 'keyword:flying or art:sky or art:wind' },
+  { name: 'Psychic', color: '#F95587', re: /\bmind|dream|psychic|telepath|illusion|\bmills?\b|look at [^.]*hand|clairvoy/, query: 'o:mill or o:mind or o:dream or art:psychic or art:illusion' },
+  { name: 'Bug', color: '#A6B91A', re: /insect|spider|swarm|\bbug|hive/, query: 't:insect or t:spider or art:insect' },
+  { name: 'Rock', color: '#B6A136', re: /\brock\b|boulder|crystal|\bwall\b|defender|golem|stone/, query: 'keyword:defender or t:golem or art:boulder or art:crystal' },
+  { name: 'Ghost', color: '#735797', re: /\bspirit|ghost|phas(e|ing)|haunt|disturb|specter|shade|wraith/, query: 't:spirit or keyword:disturb or keyword:phasing or art:ghost' },
+  { name: 'Dragon', color: '#6F35FC', re: /dragon|drake|wyrm|wyvern/, query: 't:dragon or t:drake or o:dragon' },
+  { name: 'Dark', color: '#705746', re: /\bdiscard|shadow|\bnight|darkness|deathtouch|\bdestroy target/, query: 'o:discard or keyword:deathtouch or art:darkness or art:shadows' },
+  { name: 'Steel', color: '#B7B7CE', re: /artifact|equipment|\bmetal|steel|\biron\b|indestructible/, query: 't:artifact or t:equipment or art:metal or art:armor' },
+  { name: 'Fairy', color: '#D685AD', re: /faerie|\bfae\b|fairy|\bcharm|lifelink|enchantment/, query: 't:faerie or keyword:lifelink or art:fairy' },
+];
+
+/** The elements a set of cards leans into (up to three, each on at least 15% of them). */
+export function elementsOf(cards: { name: string; typeLine: string; oracle: string }[]): { name: string; color: string; share: number }[] {
+  if (!cards.length) return [];
+  return ELEMENTS.map((e) => ({ name: e.name, color: e.color, share: cards.filter((c) => e.re.test(`${c.name} ${c.typeLine} ${c.oracle}`.toLowerCase())).length / cards.length }))
+    .filter((e) => e.share >= 0.15)
+    .sort((a, b) => b.share - a.share)
+    .slice(0, 3);
+}
+
+/* ---------------- the design lab: mechanics real designers cut ---------------- */
+
+/**
+ * Mechanics Magic’s designers tried and cut. Several were cut for reasons that don’t apply to a co-op horde game
+ * (hidden information, deck logistics, competitive balance), which makes them great homebrew for these classes.
+ */
+export const DESIGN_LAB: Record<string, { twist: string; note: string }> = {
+  Saboteur: { twist: 'Gunk — When this enters, shuffle two Junk cards into the horde’s library. When the horde reveals a Junk, it does nothing and you scry 1.', note: 'Gavin Verhey’s unprintable “Gunk”: shuffling useless cards into an opponent’s deck. Logistically impossible in normal Magic, natural against an autopilot horde deck.' },
+  Mason: { twist: 'Structure — Barricade artifacts with toughness and no power. The horde must attack your Structures before it can attack players.', note: 'Mark Rosewater’s cut Structures from the first Ravnica: buildings that could be attacked. They later became planeswalkers.' },
+  Chronomancer: { twist: 'Layaway — Exile this from your hand with three time counters. It costs {1} less for each counter removed; remove one each upkeep.', note: 'Rosewater’s cut Layaway: cards exiled from hand that got cheaper each turn. Foretell is its descendant.' },
+  Prophet: { twist: 'When Drawn — When you draw this, reveal it: a teammate scries 2.', note: 'Rosewater’s cut Tempest mechanic “When Drawn”, dropped because draws are hidden. In co-op you can just show the table.' },
+  Tactician: { twist: 'Opening Gambit — You may start the game with this card in your opening hand.', note: 'Rosewater’s cut start-in-hand cards from Tempest, dropped because games played out too similarly. Against a horde, a reliable opener is a feature.' },
+  'Quest Taker': { twist: 'Skirmish — When this enters, start a tug-of-war counter at 0. Each teammate’s attack pushes it up, each horde attack down. At +5, every teammate draws two.', note: 'Rosewater’s cut Skirmish from War of the Spark: a side subgame. It later became Dungeons.' },
+  Diplomat: { twist: 'Allegiance — At the start of the game, pledge to a teammate. Your Allegiance cards gain a bonus in that teammate’s colors.', note: 'Rosewater’s cut Allegiance from the Ravnica sets: choosing a side changed your cards.' },
+  Librarian: { twist: 'Forbidden — Three powerful cards start outside your library. Each time you learn, you may shuffle one in instead.', note: 'Rosewater’s cut Forbidden cards for Avacyn Restored, which evolved into Learn.' },
+  Brute: { twist: 'Discard to Repeat — As you cast this, discard any number of cards. Repeat its effect that many more times.', note: 'Rosewater’s cut Tempest mechanic, broken in competitive play. Against a horde, a big haymaker is the fun.' },
+  Collector: { twist: 'Side Deck — Bring a 10-card side deck. Whenever you control permanents of five card types, draw from it.', note: 'Gavin Verhey’s idea for competitive side decks, like Attractions but for real games.' },
+  Gambler: { twist: 'Booster Tutor — Keep a sealed 15-card “pack” of proxies. Once per game, open it and put one card into your hand.', note: 'Verhey’s “Booster Tutor”: opening a pack mid-game, too costly for real play. With home-printed proxies, it’s cheap.' },
+};
+for (const [name, lab] of Object.entries(DESIGN_LAB)) if (CLASS_EXTRA[name]) CLASS_EXTRA[name].twist = lab.twist;

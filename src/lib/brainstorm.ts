@@ -7,7 +7,7 @@
 import type { Axis, Card, DB, Deck, Settings } from './types';
 import { AXES } from './types';
 import { fromScryfall } from './scryfall';
-import { INVENTED, CLASS_EXTRA } from './classes';
+import { INVENTED, CLASS_EXTRA, DESIGN_LAB, ELEMENTS, elementsOf } from './classes';
 import { autoTags, deckStats, hordeDifficulty, scaledScores, TAG_BY_ID, HORDE_TIERS } from './analysis';
 
 const API = 'https://api.scryfall.com';
@@ -146,6 +146,9 @@ export interface Idea {
   angle?: string;
   /** an out-of-the-box mechanic idea for this class */
   twist?: string;
+  lab?: string;
+  /** Pokémon-style elements the cards lean into */
+  elements?: { name: string; color: string; share: number }[];
   /** where an invented class comes from (Path of Exile, WoW…) */
   from?: string;
   /** how to make this deck your own class */
@@ -179,6 +182,8 @@ export interface Theme {
   roles?: Axis[];
   /** an out-of-the-box mechanic of its own */
   twist?: string;
+  /** where the twist comes from, when it's a mechanic real designers cut */
+  lab?: string;
 }
 
 /** Invented classes (see classes.ts): MMO-inspired, each with its own mechanic and art. */
@@ -194,22 +199,42 @@ export const CONCEPTS: Theme[] = INVENTED.map((c) => ({
   art: c.art,
   roles: CLASS_EXTRA[c.name]?.roles,
   twist: CLASS_EXTRA[c.name]?.twist,
+  lab: DESIGN_LAB[c.name]?.note,
 }));
 
 export const classTheme = (t: string): Theme => ({ name: t, types: [t], extra: `art:"${t.toLowerCase()}"` });
 
+/** Broad creature types: lots of cards have them, so on their own they don't make a card part of an invented class. */
+export const BROAD = new Set(['Human', 'Warrior', 'Soldier', 'Wizard', 'Elemental', 'Spirit', 'Knight', 'Cleric', 'Rogue', 'Shaman', 'Artificer', 'Advisor', 'Citizen', 'Peasant', 'Scout', 'Monk', 'Zombie', 'Beast', 'Elf', 'Merfolk', 'Dwarf', 'Mercenary', 'Ranger', 'Assassin', 'Warlock', 'Druid', 'Horror', 'Demon', 'Angel', 'Bird', 'Faerie', 'Vampire', 'Goblin', 'Construct', 'Wall', 'Pirate', 'Noble', 'Performer', 'Bard']);
+const specific = (th: Theme) => (th.invented ? th.types.filter((t) => !BROAD.has(t)) : th.types);
+
 export function themeQuery(th: Theme) {
-  const parts = [...th.types.flatMap((t) => [`t:"${t}"`, `o:"${plural(t)}"`]), ...(th.extra ? [`(${th.extra})`] : [])];
+  // invented classes are their mechanic first: search by it (and its art), plus only the creature types that are specific to it
+  const parts = [...specific(th).flatMap((t) => [`t:"${t}"`, `o:"${plural(t)}"`]), ...(th.extra ? [`(${th.extra})`] : [])];
   return `(${parts.join(' or ')})`;
 }
 /** A creature that belongs to the theme by its type, or by doing the theme's mechanic. */
 export function isMember(c: Card, th: Theme): boolean {
   if (!c.types.includes('Creature') && !c.subtypes.includes('Vehicle')) return false;
-  if (th.types.length && c.subtypes.some((t) => th.types.includes(t))) return true;
+  const types = specific(th);
+  if (types.length && c.subtypes.some((t) => types.includes(t))) return true;
   if (th.re) return th.re.test(c.oracle.toLowerCase());
   if (th.types.length) return false;
   const words = (th.extra ?? '').match(/o:"([^"]+)"/g)?.map((x) => x.slice(3, -1).toLowerCase()) ?? [];
   return words.some((w) => c.oracle.toLowerCase().includes(w.toLowerCase()));
+}
+
+/** Share of these cards (0-1) that earn points in the role: by tags, or for DPS/Tank by being a real body. */
+export function roleFit(cards: Card[], role: Axis): number {
+  if (!cards.length) return 0;
+  const hits = cards.filter((c) => {
+    if (autoTags(c).some((id) => TAG_BY_ID[id]?.axis === role)) return true;
+    const p = parseInt(c.power ?? ''), t = parseInt(c.toughness ?? '');
+    if (role === 'atk' && p >= 3) return true;
+    if (role === 'def' && t >= 4) return true;
+    return false;
+  }).length;
+  return hits / cards.length;
 }
 
 /* ---------------- mechanical angles ---------------- */
@@ -389,7 +414,13 @@ export async function brainstorm(
     for (const th of themes) mentions.set(th.name, legends.filter((l) => cares(l.cmd, th)).length);
     const cs = colors.split('').filter(Boolean);
     const balanceOf = (cards: Card[]) => (cs.length <= 1 ? 1 : Math.min(...cs.map((c) => cards.filter((x) => x.colorIdentity.includes(c)).length)) / Math.max(1, ...cs.map((c) => cards.filter((x) => x.colorIdentity.includes(c)).length)));
-    const usable = themes.filter((th) => (!th.invented || !th.roles || th.roles.includes(role)) && ((members.get(th.name)?.length ?? 0) >= 5 || (mentions.get(th.name) ?? 0) > 0 || (th.invented && !th.types.length)) && !isTaken(pool, th.name, colors));
+    const usable = themes.filter((th) => {
+      if (isTaken(pool, th.name, colors)) return false;
+      const n = members.get(th.name)?.length ?? 0;
+      if (!th.invented) return n >= 5 || (mentions.get(th.name) ?? 0) > 0;
+      // invented classes must suit the role, have real members in these colors, and those members must actually do the role
+      return (!th.roles || th.roles.includes(role)) && n >= 5 && roleFit(members.get(th.name)!, role) >= 0.15;
+    });
     const legendsFor = (th: Theme) =>
       legends
         .map((l) => ({ ...l, tribal: cares(l.cmd, th), is: l.cmd.subtypes.some((t) => th.types.includes(t)) }))
@@ -407,7 +438,9 @@ export async function brainstorm(
       const m = members.get(th.name) ?? [];
       const bestSolo = Math.max(0, ...ls.map((l) => solo.get(l.cmd)!));
       const ang = th.invented ? null : angleOf(m)?.label;
-      return Math.min(25, m.length) + bestSolo * 0.6 + (ls.length ? 10 : 0) + 12 / (1 + (mentions.get(th.name) ?? 0)) + 12 * balanceOf(m) + (th.invented ? 6 : 0) + (pool.some((p) => p.type === th.name.toLowerCase()) ? -6 : 4) + (ang && !usedAngles.has(ang) ? 5 : 0);
+      // does this theme's own cards do the role? (a Farmer pool has no crowd control in it)
+      const fit = roleFit(m, role);
+      return Math.min(25, m.length) + bestSolo * 0.6 + (ls.length ? 10 : 0) + 12 / (1 + (mentions.get(th.name) ?? 0)) + 12 * balanceOf(m) + 40 * fit + (pool.some((p) => p.type === th.name.toLowerCase()) ? -6 : 4) + (ang && !usedAngles.has(ang) ? 5 : 0);
     };
     const ranked = usable.sort((a, b) => pre(b) - pre(a));
     // always leave room for an invented class or two: the unusual ideas
@@ -416,7 +449,16 @@ export async function brainstorm(
     const nReal = style === 'real' ? 25 : style === 'invented' ? 0 : 10;
     const nInv = style === 'invented' ? 30 : style === 'real' ? 0 : 20;
     const keep = new Set([...ranked.filter((t) => !t.invented).slice(0, nReal), ...ranked.filter((t) => t.invented).slice(0, nInv)]);
-    const shortlist = only ? [only] : ranked.filter((t) => keep.has(t));
+    // alternate real and invented classes (two real for each invented in a mix), best first within each
+    const realQ = ranked.filter((t) => keep.has(t) && !t.invented), invQ = ranked.filter((t) => keep.has(t) && t.invented);
+    const mixed: Theme[] = [];
+    while (realQ.length || invQ.length) {
+      if (style !== 'invented' && realQ.length) mixed.push(realQ.shift()!);
+      if (style === 'mix' && realQ.length && mixed.length % 3 === 1) mixed.push(realQ.shift()!);
+      if (invQ.length) mixed.push(invQ.shift()!);
+      if (style === 'real' && !realQ.length) break;
+    }
+    const shortlist = only ? [only] : mixed;
 
     if (only) members.set(only.name, creatures.filter((c) => isMember(c, only)));
     if (!shortlist.length) return session([], say, signal);
@@ -459,7 +501,7 @@ export async function brainstorm(
       // the deck's mechanical angle: the invented class's own, or what the real class's cards share
       const found = angleOf(bodies);
       const angle = th.angle ?? (found ? `${plural(theme)} built around ${found.label}` : undefined);
-      const fresh = !th.invented ? !!found && !usedAngles.has(found.label) : true;
+      const fresh = !th.invented && !!found && !usedAngles.has(found.label);
       const tw = tweaksFor(best.l.cmd, theme, colors, role, best.l.close);
       if (Object.keys(swaps).length) tw.unshift(`Color-swap ${Object.keys(swaps).length} card${Object.keys(swaps).length === 1 ? '' : 's'} (marked) so every color pulls its weight.`);
       // make it yours: invented classes need a shared type, real ones can become something new
@@ -491,11 +533,13 @@ export async function brainstorm(
         fit: best.fit,
         angle,
         twist: th.twist,
+        lab: th.lab,
+        elements: elementsOf(all.map((p) => p.card)),
         from: th.from,
         yours,
         why: [
           ...(th.invented ? [`invented class: ${th.blurb}`] : []),
-          ...(fresh && angle ? ['a mechanic none of your decks lean on yet'] : []),
+          ...(fresh ? [`${found!.label}: a mechanic none of your decks lean on yet`] : []),
           `${bodies.length} ${colorName(colors)} ${plural(theme)}`,
           ...(cs.length > 1 ? [colorSplit(all, colors)] : []),
           ...((mentions.get(theme) ?? 0) <= 1 ? ['few legends build around them yet'] : []),
@@ -541,6 +585,7 @@ export async function brainstorm(
         others: [],
         cards: [...built.creatures.map((x) => x.card), ...built.spells.map((x) => x.card)],
         horde: built.horde,
+        elements: elementsOf([...built.creatures, ...built.spells].map((x) => x.card)),
         kit,
         built,
         fit: 100 - 20 * Math.abs(built.horde.score - TIER_TARGET[tier]) + Math.min(15, cs.length) + Math.min(10, themed.length * 2) + 25 * spread(cs) - (built.horde.tier === tier ? 0 : 40),
@@ -762,9 +807,12 @@ export async function exploreClass(name: string, db: DB, settings: Settings, say
     return [...types].find((t) => t.toLowerCase() === s1.toLowerCase());
   };
   const concept = CONCEPTS.find((c) => c.name.toLowerCase() === singular(name.trim()).toLowerCase());
+  // an element ("electric", "ice", "poison"): cards by element words and art
+  const element = ELEMENTS.find((e) => e.name.toLowerCase() === name.trim().toLowerCase() || (e.name === 'Electric' && /^(lightning|thunder)$/i.test(name.trim())));
   const listed = words.map(asType).filter(Boolean) as string[];
   let theme: Theme;
-  if (concept) theme = concept;
+  if (element) theme = { name: `${element.name}-type`, types: [], extra: element.query, invented: true, re: element.re };
+  else if (concept) theme = concept;
   else if (listed.length === 1 && words.length === 1) theme = classTheme(listed[0]);
   else if (listed.length) theme = { name: listed.join(' / '), types: listed, extra: listed.map((t) => `art:"${t.toLowerCase()}"`).join(' or '), invented: true };
   else {
