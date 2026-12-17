@@ -137,10 +137,16 @@ export interface Find {
 
 /** Scryfall oracle tags (otag:) that find each team job */
 export const JOB_OTAGS: Record<string, string[]> = {
-  swarm: ['token-generator'], wall: ['wall'], everyone: ['token-generator'], deter: ['stax'], keep: ['protection-granter'],
-  whittle: ['repeatable-removal', 'pinger'], threats: ['removal'], burn: ['burn'], wipe: ['board-wipe', 'sweeper'], lock: ['tapper', 'bounce', 'counterspell'],
-  evasive: ['evasion'], big: ['pump', 'anthem'], wide: ['token-generator'], direct: ['burn', 'drain', 'mill'], fast: ['haste-granter', 'extra-combat'],
-  life: ['lifegain', 'gain-life'], cards: ['draw', 'card-advantage', 'tutor'], mana: ['ramp', 'mana-rock', 'cost-reducer'], shield: ['fog', 'protection-granter'], revive: ['recursion', 'reanimation'],
+  swarm: ['token-maker', 'repeatable-token-generator'], wall: [], everyone: [], deter: [], keep: ['gives-indestructible', 'gives-hexproof', 'protection'],
+  whittle: ['repeatable-removal', 'pinger'], threats: ['removal', 'edict', 'threaten'], burn: ['burn'], wipe: ['board-wipe'], lock: ['tapper', 'bounce', 'counterspell'],
+  evasive: ['evasion'], big: ['anthem', 'combat-trick'], wide: ['token-maker', 'repeatable-token-generator'], direct: ['burn', 'mill', 'life-drain'], fast: ['gives-haste', 'extra-combat'],
+  life: ['lifegain'], cards: ['draw', 'card-advantage', 'tutor'], mana: ['ramp', 'mana-rock', 'cost-reducer'], shield: ['fog', 'protection'], revive: ['recursion', 'reanimate'],
+};
+/** plain rules-text searches for jobs Scryfall has no tag for */
+const JOB_ORACLE: Record<string, [string, string]> = {
+  swarm: ['Makes tokens', 'o:create o:token'], wall: ['Big walls', 't:creature tou>=5'], everyone: ['Gives every player creatures', '(o:"each player creates" or o:"target player creates")'],
+  deter: ['Punishes attackers', '(o:"attacks you" or o:"can\'t attack you")'], keep: ['Indestructible for the team', 'o:"creatures you control" o:indestructible'], wide: ['Makes attacking tokens', 'o:create o:token o:haste'],
+  fast: ['Gives haste', 'o:"have haste"'], big: ['Pumps the team', 'o:"creatures you control get +"'],
 };
 
 /** The searches that find more of this deck: its mechanic, its type, its team job, and art that fits its flavor and colors. */
@@ -150,9 +156,11 @@ export function findMore(th: Theme, colors: string, jobIds: string[]): Find[] {
   if (th.invented && th.extra) out.push({ kind: 'mechanic', label: `More cards with the ${th.name} mechanic`, q: `(${th.extra})${id}` });
   const types = specific(th).length ? specific(th) : th.invented ? [] : th.types;
   if (types.length) out.push({ kind: 'type', label: `Every ${types.join(' or ')} in your colors`, q: `(${types.map((t) => `t:${t.toLowerCase()}`).join(' or ')})${id}` });
-  for (const j of jobIds)
-    for (const o of JOB_OTAGS[j] ?? [])
-      if (!Object.keys(OTAG).length || OTAG[o]) out.push({ kind: 'otag', label: `${JOB_BY_ID[j]?.label ?? j}: cards tagged ${o.replace(/-/g, ' ')}`, q: `otag:${o}${id}` });
+  for (const j of jobIds) {
+    const tags = (JOB_OTAGS[j] ?? []).filter((o) => OTAG[o]);
+    for (const o of tags.slice(0, 2)) out.push({ kind: 'otag', label: `${JOB_BY_ID[j]?.label ?? j}: cards tagged ${o.replace(/-/g, ' ')}`, q: `otag:${o}${id}` });
+    if (!tags.length && JOB_ORACLE[j]) out.push({ kind: 'mechanic', label: `${JOB_BY_ID[j]?.label ?? j}: ${JOB_ORACLE[j][0].toLowerCase()}`, q: `${JOB_ORACLE[j][1]}${id}` });
+  }
   // art: the class's own tags first, then elements that live in these colors
   const own = (th.art ?? []).filter((a) => !Object.keys(ART).length || (ART[a]?.n ?? 0) > 0);
   for (const a of own.slice(0, 3)) out.push({ kind: 'art', label: `Art that looks like ${a.replace(/-/g, ' ')}`, q: `art:${a}${id}` });
@@ -578,7 +586,9 @@ export async function brainstorm(
       const home = th.invented ? CLASS_HOME[th.name] : '';
       if (home && !cs.some((c) => home.includes(c.toUpperCase())))
         yours.push(`${theme}s live in ${home.split('').map((c) => COLOR_WORD[c]).join(' and ')} in Magic. Here, reflavor them for your colors, or color-swap a few of the best ${home.split('').map((c) => COLOR_WORD[c]).join('/')} ones in.`);
-      if (th.invented && th.art?.length) yours.push(`For art, look for: ${th.art.join(', ').replace(/-/g, ' ')}.`);
+      const realArt = (th.art ?? []).filter((a) => (ART[a]?.n ?? 0) > 0);
+      if (th.invented && realArt.length) yours.push(`For art, search Scryfall for ${realArt.map((a) => `art:${a} (${ART[a].n})`).join(', ')}.`);
+      else if (th.invented && th.art?.length) yours.push(`For art, look for ${th.art.join(', ').replace(/-/g, ' ')} (Scryfall has no art tag for these yet, so browse by name or flavor).`);
       if (!th.invented && found) {
         const idea = bridgeFor(all.map((p) => p.card), theme, found.label);
         yours.push(idea ? `Push it further into an invented class: these ${plural(theme)} already lean on ${idea.angle.charAt(0).toLowerCase() + idea.angle.slice(1)}, so they're halfway to a ${idea.name} (${idea.fantasy}).` : `Name it after its angle: ${found.label} ${plural(theme)} could be their own class.`);
