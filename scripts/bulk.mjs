@@ -32,7 +32,8 @@ try {
 } catch (e) {
   // Scryfall unreachable: keep last week's copy rather than failing the deploy
   console.warn('bulk download failed:', e.message);
-  process.exit(existsSync(`${OUT}/cards.json`) ? 0 : 1);
+  // never fail the deploy over it: the site falls back to asking Scryfall directly, and the next daily run tries again
+  process.exit(0);
 }
 
 // images: https://cards.scryfall.io/<size>/<face>/a/b/<id>.jpg?<stamp>  →  keep "<face>/a/b/<id>.jpg?<stamp>"

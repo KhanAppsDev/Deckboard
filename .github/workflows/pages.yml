@@ -3,9 +3,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # weekly: refresh the card data from Scryfall's bulk export
+  # daily check; the card data itself is only re-downloaded when it's over a week old (scripts/bulk.mjs)
   schedule:
-    - cron: '23 9 * * 1'
+    - cron: '23 9 * * *'
 permissions:
   contents: read
   pages: write
