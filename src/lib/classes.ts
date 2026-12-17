@@ -331,22 +331,22 @@ export const ELEMENTS: { name: string; color: string; re: RegExp; query: string 
   { name: 'Fighting', color: '#C22E28', re: /\bfights?\b|brawl|punch|duel|martial|monk/, query: 'o:fights or t:monk or art:martial-arts' },
   { name: 'Poison', color: '#A33EA1', re: /poison|toxic|infect|venom|-1\/-1|plague|blight|wither/, query: 'keyword:toxic or keyword:infect or o:poison or o:"-1/-1 counter" or art:poison' },
   { name: 'Ground', color: '#E2BF65', re: /landfall|\bearth|quake|\bsand|desert|\bmud\b|land enters/, query: 'o:landfall or o:earth or art:earthquake or art:desert' },
-  { name: 'Flying', color: '#A98FF3', re: /\bflying\b|\bwind\b|\bsky|feather|gust|soar|bird/, query: 'keyword:flying or art:sky or art:wind' },
+  { name: 'Flying', color: '#A98FF3', re: /\bwind\b|\bsky|feather|gust|soar|\bbird|tailwind/, query: 'keyword:flying or art:sky or art:wind' },
   { name: 'Psychic', color: '#F95587', re: /\bmind|dream|psychic|telepath|illusion|\bmills?\b|look at [^.]*hand|clairvoy/, query: 'o:mill or o:mind or o:dream or art:psychic or art:illusion' },
   { name: 'Bug', color: '#A6B91A', re: /insect|spider|swarm|\bbug|hive/, query: 't:insect or t:spider or art:insect' },
   { name: 'Rock', color: '#B6A136', re: /\brock\b|boulder|crystal|\bwall\b|defender|golem|stone/, query: 'keyword:defender or t:golem or art:boulder or art:crystal' },
   { name: 'Ghost', color: '#735797', re: /\bspirit|ghost|phas(e|ing)|haunt|disturb|specter|shade|wraith/, query: 't:spirit or keyword:disturb or keyword:phasing or art:ghost' },
   { name: 'Dragon', color: '#6F35FC', re: /dragon|drake|wyrm|wyvern/, query: 't:dragon or t:drake or o:dragon' },
-  { name: 'Dark', color: '#705746', re: /\bdiscard|shadow|\bnight|darkness|deathtouch|\bdestroy target/, query: 'o:discard or keyword:deathtouch or art:darkness or art:shadows' },
-  { name: 'Steel', color: '#B7B7CE', re: /artifact|equipment|\bmetal|steel|\biron\b|indestructible/, query: 't:artifact or t:equipment or art:metal or art:armor' },
-  { name: 'Fairy', color: '#D685AD', re: /faerie|\bfae\b|fairy|\bcharm|lifelink|enchantment/, query: 't:faerie or keyword:lifelink or art:fairy' },
+  { name: 'Dark', color: '#705746', re: /\bshadow|darkness|\bnight\b|deathtouch|\bnightmare|\bdusk/, query: 'o:discard or keyword:deathtouch or art:darkness or art:shadows' },
+  { name: 'Steel', color: '#B7B7CE', re: /\bsteel|\biron\b|\bmetal|equipment|indestructible|\bgolem|\bmyr\b/, query: 't:artifact or t:equipment or art:metal or art:armor' },
+  { name: 'Fairy', color: '#D685AD', re: /faerie|\bfae\b|fairy|\bpixie|\bsprite\b|lifelink/, query: 't:faerie or keyword:lifelink or art:fairy' },
 ];
 
 /** The elements a set of cards leans into (up to three, each on at least 15% of them). */
 export function elementsOf(cards: { name: string; typeLine: string; oracle: string }[]): { name: string; color: string; share: number }[] {
   if (!cards.length) return [];
   return ELEMENTS.map((e) => ({ name: e.name, color: e.color, share: cards.filter((c) => e.re.test(`${c.name} ${c.typeLine} ${c.oracle}`.toLowerCase())).length / cards.length }))
-    .filter((e) => e.share >= 0.15)
+    .filter((e) => e.share >= 0.2 && e.share * cards.length >= 3)
     .sort((a, b) => b.share - a.share)
     .slice(0, 3);
 }

@@ -190,7 +190,8 @@ export interface Theme {
 export const CONCEPTS: Theme[] = INVENTED.map((c) => ({
   name: c.name,
   types: c.types,
-  extra: [c.mech, ...c.art.map((a) => `art:${a}`)].filter(Boolean).join(' or '),
+  // search by the mechanic only: art tags are too broad to define a class (they’re offered as art tips instead)
+  extra: c.mech,
   invented: true,
   blurb: c.fantasy,
   angle: c.angle,
