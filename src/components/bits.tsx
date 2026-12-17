@@ -76,20 +76,28 @@ export const hover = {
   },
 };
 
-/* ---------- Tap to preview, hold to open in Scryfall (touch screens) ---------- */
-const peekListeners = new Set<(c: Card | null) => void>();
+/* ---------- Tap to preview (touch screens), swipe for the next card in the same list ---------- */
+type Peek = { list: Card[]; i: number } | null;
+const peekListeners = new Set<(p: Peek) => void>();
+const known = new Map<string, Card>();
 export const peek = {
-  show: (c: Card) => peekListeners.forEach((l) => l(c)),
+  show: (c: Card, list: Card[] = [c]) => peekListeners.forEach((l) => l({ list, i: Math.max(0, list.findIndex((x) => x.key === c.key)) })),
+  /** preview the card behind this element, with the other cards next to it as the list to swipe through */
+  from: (el: HTMLElement, c: Card) => {
+    const sibs = el.parentElement ? [...el.parentElement.querySelectorAll<HTMLElement>(':scope > [data-peek]')] : [];
+    const list = sibs.map((x) => known.get(x.dataset.peek!)).filter(Boolean) as Card[];
+    peek.show(c, list.length ? list : [c]);
+  },
   hide: () => peekListeners.forEach((l) => l(null)),
 };
-const HOLD_MS = 500;
-let touch: { t: number; x: number; y: number; moved: boolean } | null = null;
 let lastWasTouch = false;
 
 export function hoverProps(card: Card | undefined) {
   if (!card) return {};
-  // mouse: hover preview. touch: a tap opens a preview, holding opens the card on Scryfall
+  known.set(card.key, card);
+  // mouse: hover preview. touch: a tap opens the preview in the page (never a new window)
   return {
+    'data-peek': card.key,
     onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && hover.show(card, e.clientX, e.clientY),
     onPointerMove: (e: React.PointerEvent) => e.pointerType === 'mouse' && hover.move(e.clientX, e.clientY),
     onPointerLeave: () => hover.hide(),
@@ -97,59 +105,72 @@ export function hoverProps(card: Card | undefined) {
       hover.hide();
       lastWasTouch = e.pointerType !== 'mouse';
     },
-    onTouchStart: (e: React.TouchEvent) => {
-      const p = e.touches[0];
-      touch = { t: Date.now(), x: p.clientX, y: p.clientY, moved: false };
-    },
-    onTouchMove: (e: React.TouchEvent) => {
-      const p = e.touches[0];
-      if (touch && Math.hypot(p.clientX - touch.x, p.clientY - touch.y) > 10) touch.moved = true;
-    },
-    onTouchEnd: (e: React.TouchEvent) => {
-      const held = touch && !touch.moved && Date.now() - touch.t >= HOLD_MS;
-      touch = null;
-      if (held && card.scryfallUri) {
-        e.preventDefault(); // no click after a hold
-        window.open(card.scryfallUri, '_blank', 'noopener');
-      }
-    },
-    // no browser link menu on a long press: the hold opens Scryfall instead
     onContextMenu: (e: React.MouseEvent) => lastWasTouch && e.preventDefault(),
     onClickCapture: (e: React.MouseEvent) => {
-      // a tap on a Scryfall link previews the card instead of leaving the page
       if (lastWasTouch && (e.currentTarget as HTMLElement).tagName === 'A') {
         e.preventDefault();
-        peek.show(card);
+        peek.from(e.currentTarget as HTMLElement, card);
       }
     },
   };
 }
 
-/** The tap preview: the card big, its text, and a way out to Scryfall. */
+/** The tap preview: the card big. Tap anywhere to close; swipe left or right for the next card in its list. */
 export function PeekLayer() {
-  const [c, setC] = useState<Card | null>(null);
+  const [p, setP] = useState<Peek>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
   useEffect(() => {
-    peekListeners.add(setC);
-    return () => void peekListeners.delete(setC);
+    peekListeners.add(setP);
+    return () => void peekListeners.delete(setP);
   }, []);
-  if (!c) return null;
+  useEffect(() => {
+    if (!p) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setP(null);
+      if (e.key === 'ArrowRight') setP((q) => (q && q.i < q.list.length - 1 ? { ...q, i: q.i + 1 } : q));
+      if (e.key === 'ArrowLeft') setP((q) => (q && q.i > 0 ? { ...q, i: q.i - 1 } : q));
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [p]);
+  if (!p) return null;
+  const c = p.list[p.i];
   const img = showsScan(c) ? c.imageNormal ?? c.imageSmall : undefined;
   return (
-    <div className="fixed inset-0 z-[110] bg-black/75 flex items-center justify-center p-4" onClick={() => setC(null)} role="dialog" aria-label={c.name} data-testid="peek">
-      <div className="max-w-[340px] w-full" onClick={(e) => e.stopPropagation()}>
-        {img ? <img src={img} className="w-full rounded-[4.75%/3.5%] shadow-2xl bg-raised" alt={c.name} /> : <CardFace card={c} width={320} />}
-        <div className="mt-3 flex gap-2">
-          {c.scryfallUri && (
-            <a className="btn btn-primary flex-1 justify-center" href={c.scryfallUri} target="_blank" rel="noreferrer">
-              Open in Scryfall
-            </a>
-          )}
-          <button className="btn flex-1 justify-center" onClick={() => setC(null)}>
-            Close
-          </button>
-        </div>
-        <p className="text-[11px] text-mute mt-2 text-center">Tip: hold a card to go straight to Scryfall.</p>
+    <div
+      className="fixed inset-0 z-[110] bg-black/80 flex flex-col items-center justify-center p-4 touch-none select-none"
+      role="dialog"
+      aria-label={c.name}
+      data-testid="peek"
+      onTouchStart={(e) => {
+        start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        swiped.current = false;
+      }}
+      onTouchEnd={(e) => {
+        const s0 = start.current;
+        start.current = null;
+        if (!s0) return;
+        const dx = e.changedTouches[0].clientX - s0.x, dy = e.changedTouches[0].clientY - s0.y;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+          swiped.current = true;
+          e.preventDefault(); // a swipe isn't a tap: don't close
+          setP((q) => (!q ? q : dx < 0 ? { ...q, i: Math.min(q.list.length - 1, q.i + 1) } : { ...q, i: Math.max(0, q.i - 1) }));
+        }
+      }}
+      onClick={() => {
+        if (swiped.current) return void (swiped.current = false);
+        setP(null);
+      }}
+    >
+      <div className="max-w-[360px] w-full">
+        {img ? <img src={img} className="w-full rounded-[4.75%/3.5%] shadow-2xl bg-raised" alt={c.name} draggable={false} /> : <CardFace card={c} width={340} />}
       </div>
+      {p.list.length > 1 && (
+        <p className="mt-3 text-[12px] text-mute" data-testid="peek-pos">
+          {p.i + 1} / {p.list.length} · swipe for more
+        </p>
+      )}
     </div>
   );
 }
@@ -188,7 +209,7 @@ export function HoverLayer() {
 export function CardTile({ card, qty, dim, onClick, width = 146 }: { card: Card; qty?: number; dim?: boolean; onClick?: () => void; width?: number }) {
   const img = showsScan(card) ? card.imageSmall : undefined;
   return (
-    <button onClick={onClick ?? (() => peek.show(card))} {...hoverProps(card)} className="relative block shrink-0 transition-opacity text-left" style={{ width, opacity: dim ? 0.18 : 1 }}>
+    <button onClick={onClick ?? ((e) => peek.from(e.currentTarget, card))} {...hoverProps(card)} className="relative block shrink-0 transition-opacity text-left" style={{ width, opacity: dim ? 0.18 : 1 }}>
       {img ? (
         <img src={img} loading="lazy" width={width} className="rounded-[4.75%/3.5%] block bg-raised" style={{ aspectRatio: '146/204' }} alt={card.name} />
       ) : card.isCustom ? (
