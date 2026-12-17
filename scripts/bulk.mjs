@@ -17,9 +17,18 @@ if (existsSync(`${OUT}/meta.json`) && process.env.FORCE !== '1') {
 
 let list, all;
 try {
-  list = await (await fetch('https://api.scryfall.com/bulk-data/oracle-cards', { headers: HEADERS })).json();
+  const getJson = async (u) => {
+    const r = await fetch(u, { headers: HEADERS });
+    const text = await r.text();
+    if (!r.ok || text.startsWith('<')) throw new Error(`${u} → ${r.status} ${text.slice(0, 200).replace(/\s+/g, ' ')}`);
+    return JSON.parse(text);
+  };
+  list = await getJson('https://api.scryfall.com/bulk-data/oracle-cards').catch(async (e) => {
+    console.warn(e.message);
+    return (await getJson('https://api.scryfall.com/bulk-data')).data.find((x) => x.type === 'oracle_cards');
+  });
   console.log(`downloading ${list.name}, ${(list.size / 1e6).toFixed(0)} MB, updated ${list.updated_at}`);
-  all = await (await fetch(list.download_uri, { headers: HEADERS })).json();
+  all = await getJson(list.download_uri);
 } catch (e) {
   // Scryfall unreachable: keep last week's copy rather than failing the deploy
   console.warn('bulk download failed:', e.message);
