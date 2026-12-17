@@ -7,6 +7,7 @@
 import type { Axis, Card, DB, Deck, Settings } from './types';
 import { AXES } from './types';
 import { fromScryfall } from './scryfall';
+import { INVENTED } from './classes';
 import { autoTags, deckStats, hordeDifficulty, scaledScores, TAG_BY_ID, HORDE_TIERS } from './analysis';
 
 const API = 'https://api.scryfall.com';
@@ -141,6 +142,12 @@ export interface Idea {
   kit?: HordeKit;
   built?: Built;
   theme?: Theme;
+  /** the mechanic that makes this deck play differently */
+  angle?: string;
+  /** where an invented class comes from (Path of Exile, WoW…) */
+  from?: string;
+  /** how to make this deck your own class */
+  yours?: string[];
   /** card name → color to swap it to, for color balance */
   swaps?: Record<string, string>;
   fit: number;
@@ -160,36 +167,96 @@ export interface Theme {
   extra?: string;
   invented?: boolean;
   blurb?: string;
+  /** invented classes: the mechanic that makes it play differently, and where the idea comes from */
+  angle?: string;
+  from?: string;
+  /** the mechanic, as a test on rules text */
+  re?: RegExp;
+  art?: string[];
 }
 
-/** Invented classes: like your Gardener (Plants, Saprolings, Fungi, Dryads), a job that spans several creature types. */
-export const CONCEPTS: Theme[] = [
-  { name: 'Gardener', types: ['Plant', 'Saproling', 'Fungus', 'Dryad', 'Treefolk'], extra: 'art:flower or art:garden', invented: true, blurb: 'grows a garden of Plants, Saprolings and Fungi' },
-  { name: 'Beekeeper', types: ['Insect'], extra: 'art:bee or o:"Insect"', invented: true, blurb: 'tends a hive of Insects' },
-  { name: 'Shepherd', types: ['Sheep', 'Goat', 'Ox', 'Elk', 'Unicorn'], extra: 'art:sheep or art:goat', invented: true, blurb: 'herds grazing beasts' },
-  { name: 'Falconer', types: ['Bird'], extra: 'art:falcon or art:hawk or art:owl', invented: true, blurb: 'sends birds after the horde' },
-  { name: 'Stormcaller', types: ['Elemental', 'Weird'], extra: 'art:lightning or art:storm', invented: true, blurb: 'calls down lightning and storms' },
-  { name: 'Puppeteer', types: ['Construct', 'Golem', 'Scarecrow', 'Thopter'], extra: 'art:puppet or art:marionette', invented: true, blurb: 'pulls the strings of constructs' },
-  { name: 'Necromancer', types: ['Zombie', 'Skeleton', 'Spirit'], extra: 'o:"from your graveyard" or art:necromancy', invented: true, blurb: 'raises the dead to fight' },
-  { name: 'Chef', types: [], extra: 'o:"Food" or art:food or art:cooking', invented: true, blurb: 'feeds the table with Food' },
-  { name: 'Smuggler', types: [], extra: 'o:"Treasure" or art:treasure', invented: true, blurb: 'stashes and hands out Treasure' },
-  { name: 'Astronomer', types: [], extra: 'art:moon or art:stars or art:constellation', invented: true, blurb: 'reads the stars and moon' },
-  { name: 'Beastmaster', types: ['Beast', 'Wolf', 'Bear', 'Cat', 'Dog', 'Boar'], extra: 'art:beast', invented: true, blurb: 'leads a pack of beasts' },
-  { name: 'Shipwright', types: ['Vehicle'], extra: 'o:"crew" or art:ship', invented: true, blurb: 'builds and crews vehicles' },
-];
+/** Invented classes (see classes.ts): MMO-inspired, each with its own mechanic and art. */
+export const CONCEPTS: Theme[] = INVENTED.map((c) => ({
+  name: c.name,
+  types: c.types,
+  extra: [c.mech, ...c.art.map((a) => `art:${a}`)].filter(Boolean).join(' or '),
+  invented: true,
+  blurb: c.fantasy,
+  angle: c.angle,
+  from: c.from,
+  re: c.re,
+  art: c.art,
+}));
 
 export const classTheme = (t: string): Theme => ({ name: t, types: [t], extra: `art:"${t.toLowerCase()}"` });
 
 export function themeQuery(th: Theme) {
-  const parts = [...th.types.flatMap((t) => [`t:"${t}"`, `o:"${plural(t)}"`]), ...(th.extra ? [th.extra] : [])];
+  const parts = [...th.types.flatMap((t) => [`t:"${t}"`, `o:"${plural(t)}"`]), ...(th.extra ? [`(${th.extra})`] : [])];
   return `(${parts.join(' or ')})`;
 }
-/** A creature that belongs to the theme by its type, or (for type-less themes) by its text. */
+/** A creature that belongs to the theme by its type, or by doing the theme's mechanic. */
 export function isMember(c: Card, th: Theme): boolean {
   if (!c.types.includes('Creature') && !c.subtypes.includes('Vehicle')) return false;
-  if (th.types.length) return c.subtypes.some((t) => th.types.includes(t));
+  if (th.types.length && c.subtypes.some((t) => th.types.includes(t))) return true;
+  if (th.re) return th.re.test(c.oracle.toLowerCase());
+  if (th.types.length) return false;
   const words = (th.extra ?? '').match(/o:"([^"]+)"/g)?.map((x) => x.slice(3, -1).toLowerCase()) ?? [];
   return words.some((w) => c.oracle.toLowerCase().includes(w.toLowerCase()));
+}
+
+/* ---------------- mechanical angles ---------------- */
+
+/** Mechanics a deck can be about. Used to give real classes an angle, and to keep every deck’s angle different. */
+export const MECHANICS: { label: string; re: RegExp }[] = [
+  { label: 'tokens', re: /create [^.]*token/ },
+  { label: '+1/+1 counters', re: /\+1\/\+1 counter/ },
+  { label: '-1/-1 counters', re: /-1\/-1 counter/ },
+  { label: 'blink (exile and return)', re: /exile [^.]*return (it|that card|them) to the battlefield/ },
+  { label: 'reanimation', re: /from (your|a) graveyard to the battlefield/ },
+  { label: 'sacrifice', re: /sacrifice (a|another) (creature|artifact|permanent)/ },
+  { label: 'death triggers', re: /whenever (another|a) (nontoken )?creature (you control )?dies/ },
+  { label: 'spellslinging', re: /whenever you cast an instant or sorcery|prowess|magecraft/ },
+  { label: 'card draw engines', re: /whenever you draw/ },
+  { label: 'lifegain payoffs', re: /whenever you gain life/ },
+  { label: 'equipment', re: /equipped creature|\bequip\b/ },
+  { label: 'auras', re: /enchanted creature|enchant creature/ },
+  { label: 'enchantments', re: /constellation|whenever an enchantment/ },
+  { label: 'artifacts', re: /whenever an artifact|artifacts you control|metalcraft|affinity/ },
+  { label: 'landfall', re: /landfall|whenever a land enters/ },
+  { label: 'flying', re: /creatures you control with flying|with flying you control/ },
+  { label: 'tap and freeze', re: /tap target|doesn't untap|don't untap|stun counter/ },
+  { label: 'bounce', re: /return [^.]*to its owner's hand/ },
+  { label: 'graveyard value', re: /flashback|disturb|escape|unearth|embalm|from your graveyard/ },
+  { label: 'deathtouch', re: /deathtouch/ },
+  { label: 'fight', re: /\bfights?\b/ },
+  { label: 'goad', re: /\bgoad/ },
+  { label: 'attack triggers', re: /whenever [^.]* attacks/ },
+  { label: 'treasure and food', re: /treasure|food token/ },
+  { label: 'copying', re: /copy (target|that|a)/ },
+  { label: 'pingers', re: /\{t\}: [^.]*deals 1 damage/ },
+  { label: 'scry and top of library', re: /\bscry\b|look at the top|surveil/ },
+  { label: 'transform', re: /transform|daybound|nightbound/ },
+];
+
+/** Which invented class each mechanic points toward: a real class leaning on it is halfway there. */
+export const ANGLE_CLASS: Record<string, string> = {
+  tokens: 'Summoner', '+1/+1 counters': 'Chieftain', '-1/-1 counters': 'Occultist', 'blink (exile and return)': 'Mesmer', reanimation: 'Necromancer',
+  sacrifice: 'Witch Doctor', 'death triggers': 'Reaper', spellslinging: 'Invoker', 'card draw engines': 'Arcanist', 'lifegain payoffs': 'Templar',
+  equipment: 'Battlemage', auras: 'Paladin', enchantments: 'Hierophant', artifacts: 'Puppeteer', landfall: 'Geomancer', flying: 'Aeromancer',
+  'tap and freeze': 'Cryomancer', bounce: 'Tidecaller', 'graveyard value': 'Medium', deathtouch: 'Slayer', fight: 'Gladiator', goad: 'Champion',
+  'attack triggers': 'Raider', 'treasure and food': 'Smuggler', copying: 'Blue Mage', pingers: 'Gunslinger', 'scry and top of library': 'Astronomer', transform: 'Skinwalker',
+};
+
+/** The mechanic the most of these cards share (at least 20% of them), if any. */
+export function angleOf(cards: Card[]): { label: string; share: number } | null {
+  if (!cards.length) return null;
+  let best: { label: string; share: number } | null = null;
+  for (const m of MECHANICS) {
+    const n = cards.filter((c) => m.re.test(c.oracle.toLowerCase())).length;
+    const share = n / cards.length;
+    if (share >= 0.2 && (!best || share > best.share)) best = { label: m.label, share };
+  }
+  return best;
 }
 
 /* ---------------- color balance ---------------- */
@@ -248,11 +315,11 @@ export function colorSplit(picks: { card: Card; swap?: string; qty?: number }[],
 
 export async function brainstorm(
   /** only: build just this theme (a race for hordes; a class, invented class or type list for players) */
-  opts: { kind: Deck['kind']; colors: string; goal: Goal; db: DB; settings: Settings; only?: Theme },
+  opts: { kind: Deck['kind']; colors: string; goal: Goal; db: DB; settings: Settings; only?: Theme; style?: 'mix' | 'real' | 'invented' },
   say: (line: string) => void,
   signal?: AbortSignal,
 ): Promise<Idea[]> {
-  const { kind, colors, goal, db, settings, only } = opts;
+  const { kind, colors, goal, db, settings, only, style = 'mix' } = opts;
   const pool = poolOf(db);
   const idq = colors || 'c';
   const types = await creatureTypes();
@@ -288,15 +355,27 @@ export async function brainstorm(
         .map((l) => ({ ...l, tribal: cares(l.cmd, th), is: l.cmd.subtypes.some((t) => th.types.includes(t)) }))
         .filter((l, i, arr) => (l.tribal || l.is) && arr.findIndex((x) => x.cmd.name === l.cmd.name) === i)
         .sort((a, b) => Number(a.close) - Number(b.close) || Number(b.tribal) - Number(a.tribal) || solo.get(b.cmd)! - solo.get(a.cmd)!);
+    // mechanics your player decks already lean on: new ideas should bring a different one
+    const usedAngles = new Set(
+      db.decks
+        .filter((d) => d.kind === 'player')
+        .map((d) => angleOf(d.entries.map((e) => db.cards[e.key]).filter((c) => c && !c.types.includes('Land')))?.label)
+        .filter(Boolean) as string[],
+    );
     const pre = (th: Theme) => {
       const ls = legendsFor(th);
       const m = members.get(th.name) ?? [];
       const bestSolo = Math.max(0, ...ls.map((l) => solo.get(l.cmd)!));
-      return Math.min(25, m.length) + bestSolo * 0.6 + (ls.length ? 10 : 0) + 12 / (1 + (mentions.get(th.name) ?? 0)) + 12 * balanceOf(m) + (th.invented ? 6 : 0) + (pool.some((p) => p.type === th.name.toLowerCase()) ? -6 : 4);
+      const ang = th.invented ? null : angleOf(m)?.label;
+      return Math.min(25, m.length) + bestSolo * 0.6 + (ls.length ? 10 : 0) + 12 / (1 + (mentions.get(th.name) ?? 0)) + 12 * balanceOf(m) + (th.invented ? 6 : 0) + (pool.some((p) => p.type === th.name.toLowerCase()) ? -6 : 4) + (ang && !usedAngles.has(ang) ? 5 : 0);
     };
     const ranked = usable.sort((a, b) => pre(b) - pre(a));
     // always leave room for an invented class or two: the unusual ideas
-    const shortlist = only ? [only] : [...ranked.filter((t) => !t.invented).slice(0, 6), ...ranked.filter((t) => t.invented).slice(0, 3)];
+    // how many real vs invented classes to consider
+    const nReal = style === 'real' ? 9 : style === 'invented' ? 0 : 4;
+    const nInv = style === 'invented' ? 10 : style === 'real' ? 0 : 6;
+    const shortlist = only ? [only] : [...ranked.filter((t) => !t.invented).slice(0, nReal), ...ranked.filter((t) => t.invented).slice(0, nInv)];
+
     if (only) members.set(only.name, creatures.filter((c) => isMember(c, only)));
     if (!shortlist.length) return [];
     say(`Shortlist: ${shortlist.map((t) => plural(t.name)).join(', ')}`);
@@ -329,14 +408,30 @@ export async function brainstorm(
       let best: { l: (typeof ls)[0]; shares: Record<Axis, number>; stats: ReturnType<typeof deckStats>; fit: number } | null = null;
       for (const l of ls.slice(0, 4)) {
         const r = rolesOf(deckCards, settings, l.cmd);
-        const fit = 0.75 * r.shares[role] + 0.25 * solo.get(l.cmd)! + (l.tribal ? 12 : 0) + 8 / (1 + (mentions.get(theme) ?? 0)) + 10 * balanceOf(bodies) - (l.close ? 6 : 0) - (similar ? 6 : 0) + (th.invented ? 4 : 0);
+        const fit = 0.75 * r.shares[role] + 0.25 * solo.get(l.cmd)! + (l.tribal ? 12 : 0) + 8 / (1 + (mentions.get(theme) ?? 0)) + 10 * balanceOf(bodies) - (l.close ? 6 : 0) - (similar ? 6 : 0) + (th.invented ? 4 : 0) + (th.invented || (angleOf(bodies) && !usedAngles.has(angleOf(bodies)!.label)) ? 4 : 0);
         if (!best || fit > best.fit) best = { l, ...r, fit };
       }
       if (!best) continue;
       const all = [...picks, ...spellPicks];
       const swaps = Object.fromEntries(all.filter((p) => p.swap).map((p) => [p.card.name, p.swap!]));
+      // the deck's mechanical angle: the invented class's own, or what the real class's cards share
+      const found = angleOf(bodies);
+      const angle = th.angle ?? (found ? `${plural(theme)} built around ${found.label}` : undefined);
+      const fresh = !th.invented ? !!found && !usedAngles.has(found.label) : true;
       const tw = tweaksFor(best.l.cmd, theme, colors, role, best.l.close);
       if (Object.keys(swaps).length) tw.unshift(`Color-swap ${Object.keys(swaps).length} card${Object.keys(swaps).length === 1 ? '' : 's'} (marked) so every color pulls its weight.`);
+      // make it yours: invented classes need a shared type, real ones can become something new
+      const yours: string[] = [];
+      if (th.invented && th.types.length) {
+        const off = cards.filter((c) => c.types.includes('Creature') && !c.subtypes.some((t) => th.types.includes(t)) && th.re?.test(c.oracle.toLowerCase()));
+        if (off.length) yours.push(`Retype ${off.length} creature${off.length === 1 ? '' : 's'} that already do the mechanic (${off.slice(0, 3).map((c) => c.name).join(', ')}${off.length > 3 ? '…' : ''}) as ${th.types[0]}s, so the deck reads as one class.`);
+      }
+      if (th.invented && !best.l.tribal) yours.push(`Rewrite ${best.l.cmd.name}'s text around the angle (${(th.angle ?? '').toLowerCase()}) and call the deck ${theme}.`);
+      if (th.invented && th.art?.length) yours.push(`For art, look for: ${th.art.join(', ').replace(/-/g, ' ')}.`);
+      if (!th.invented && found) {
+        const idea = INVENTED.find((c) => c.name === ANGLE_CLASS[found.label]);
+        yours.push(idea ? `Push it further into an invented class: ${found.label} ${plural(theme)} are halfway to a ${idea.name} (${idea.fantasy}).` : `Name it after its angle: ${found.label} ${plural(theme)} could be their own class.`);
+      }
       ideas.push({
         type: theme,
         theme: th,
@@ -352,8 +447,12 @@ export async function brainstorm(
         total,
         shares: best.shares,
         fit: best.fit,
+        angle,
+        from: th.from,
+        yours,
         why: [
           ...(th.invented ? [`invented class: ${th.blurb}`] : []),
+          ...(fresh && angle ? ['a mechanic none of your decks lean on yet'] : []),
           `${bodies.length} ${colorName(colors)} ${plural(theme)}`,
           ...(cs.length > 1 ? [colorSplit(all, colors)] : []),
           ...((mentions.get(theme) ?? 0) <= 1 ? ['few legends build around them yet'] : []),
@@ -635,7 +734,7 @@ export async function exploreClass(name: string, db: DB, settings: Settings, say
   }
   say(`Gathering ${plural(theme.name)} by type, text and art`);
   const all = (await search(themeQuery(theme), 3, signal)).map(fromScryfall);
-  const bodies = all.filter((c) => (theme.types.length ? isMember(c, theme) : c.types.includes('Creature')));
+  const bodies = all.filter((c) => (theme.types.length || theme.re ? isMember(c, theme) : c.types.includes('Creature')));
   say(`${bodies.length} ${plural(theme.name)} found. Checking every 1, 2 and 3 color mix`);
   const pool = poolOf(db);
   const fits: ClassFit[] = [];

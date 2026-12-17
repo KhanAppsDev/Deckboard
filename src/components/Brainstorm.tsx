@@ -3,7 +3,7 @@ import type { Axis, DeckKind } from '../lib/types';
 import { AXES } from '../lib/types';
 import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
-import { brainstorm, buildHorde, parseColors, CLASSES, type Theme, colorKey, colorName, COLORS, deckListFor, type Tier, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
+import { brainstorm, buildHorde, parseColors, CLASSES, CONCEPTS, type Theme, colorKey, colorName, COLORS, deckListFor, type Tier, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
 import { ManaCost, CardTile, hoverProps } from './bits';
 import { deckRole } from '../lib/analysis';
 import { ROLE_INFO } from '../lib/roles';
@@ -22,6 +22,8 @@ export function BrainstormView() {
   const [colors, setColors] = useState<string[]>(['W', 'U', 'R']);
   const [role, setRole] = useState<Axis>('def');
   const [tier, setTier] = useState<(typeof TIERS)[number]>('Medium');
+  const [style, setStyle] = useState<'mix' | 'real' | 'invented'>('mix');
+  const [gallery, setGallery] = useState(false);
   const [cls, setCls] = useState('');
   const [log, setLog] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -54,7 +56,7 @@ export function BrainstormView() {
     go(async (signal) => {
       setIdeas(null);
       setShown(4);
-      const r = await brainstorm({ kind: k, colors: cs, goal: g, db, settings: db.settings, only }, say, signal);
+      const r = await brainstorm({ kind: k, colors: cs, goal: g, db, settings: db.settings, only, style }, say, signal);
       setIdeas(r);
     });
   /** Build one theme in one color mix and show its cards (horde for a race, player deck for a class). */
@@ -66,11 +68,11 @@ export function BrainstormView() {
     else setTier(g as (typeof TIERS)[number]);
     void runColors(k, cs, g, th);
   };
-  const runClass = () =>
+  const runClass = (text = cls) =>
     go(async (signal) => {
       setExplore(null);
-      const { colors: typed, rest } = parseColors(cls);
-      const ex = await exploreClass(rest || cls, db, db.settings, say, signal);
+      const { colors: typed, rest } = parseColors(text);
+      const ex = await exploreClass(rest || text, db, db.settings, say, signal);
       setExplore(ex);
       // colors typed too ("Boros goblins"): go straight to the cards
       if (typed) {
@@ -130,6 +132,46 @@ export function BrainstormView() {
               ))}
               <span className="font-semibold ml-2">{colorName(colors)}</span>
             </Row>
+            {kind === 'player' && (
+              <Row label="Classes">
+                {(
+                  [
+                    ['mix', 'Mix'],
+                    ['real', 'Real classes'],
+                    ['invented', 'Invented'],
+                  ] as const
+                ).map(([v, l]) => (
+                  <Chip key={v} on={style === v} onClick={() => setStyle(v)} title={v === 'invented' ? 'MMO-style classes like Totem Warden or Chronomancer, each with its own mechanic' : undefined}>
+                    {l}
+                  </Chip>
+                ))}
+                <button className="text-[12px] text-mute underline decoration-dotted ml-1" onClick={() => setGallery((g) => !g)}>
+                  {gallery ? 'Hide' : 'Browse'} all {CONCEPTS.length} invented classes
+                </button>
+              </Row>
+            )}
+            {kind === 'player' && gallery && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[340px] overflow-auto pr-1" data-testid="class-gallery">
+                {CONCEPTS.map((c) => (
+                  <button
+                    key={c.name}
+                    className="text-left rounded-md border border-line p-2 hover:border-[var(--accent)]"
+                    onClick={() => {
+                      setMode('class');
+                      setCls(c.name);
+                      void runClass(c.name);
+                    }}
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <b className="text-[13px]">{c.name}</b>
+                      <span className="text-[10.5px] text-mute truncate">{c.from}</span>
+                    </div>
+                    <div className="text-[12px] text-mute">{c.blurb}</div>
+                    <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--accent)' }}>{c.angle}</div>
+                  </button>
+                ))}
+              </div>
+            )}
             <Row label={kind === 'player' ? 'Role' : 'Difficulty'}>
               {kind === 'player'
                 ? ROLES.map((r) => (
@@ -294,6 +336,7 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
       <div className="min-w-0">
         <div className="flex items-baseline gap-2 flex-wrap">
           <h3 className="font-display text-xl font-semibold">{plural(idea.type)}</h3>
+          {idea.from && <span className="chip text-[11px]">{idea.from}</span>}
           <ManaCost cost={pips(idea.colors)} size={16} />
           <span className="text-mute text-[12.5px]">{colorName(idea.colors)}</span>
           {idea.horde && (
@@ -321,6 +364,20 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
             </li>
           ))}
         </ul>
+        {idea.angle && (
+          <p className="mt-2 text-[13px]">
+            <span className="label mr-1.5">Angle</span>
+            <span style={{ color: 'var(--accent)' }}>{idea.angle}</span>
+          </p>
+        )}
+        {idea.yours && idea.yours.length > 0 && (
+          <div className="mt-3 text-[12.5px]">
+            <span className="label">Make it yours</span>
+            <ul className="list-disc pl-5 mt-1 space-y-0.5">
+              {idea.yours.map((t) => <li key={t}>{t}</li>)}
+            </ul>
+          </div>
+        )}
         {idea.tweaks.length > 0 && (
           <div className="mt-3 text-[12.5px]">
             <span className="label">Tweaks</span>
