@@ -658,8 +658,11 @@ export async function brainstorm(
     const general = (await search(`-t:creature -t:land id<=${idq} (o:"all creatures" or o:"each creature" or o:"each player" or o:"each opponent" or o:"creatures you control")`, 2, signal)).map(fromScryfall).filter(noChoices);
     return session(list.map(([race, cs]) => () => buildRace(race, cs)), say, signal);
 
-    async function buildRace(race: string, cs: Card[]): Promise<Idea | null> {
-      say(`Finding ${race} tokens and ${plural(race)} spells`);
+    async function buildRace(race: string, sample: Card[]): Promise<Idea | null> {
+      say(`Finding every ${race}, ${race} tokens and ${plural(race)} spells`);
+      // every member in these colors, changelings included, not just the ones in the popular sample
+      const full = only ? sample : (await search(`t:creature (t:"${race}" or keyword:changeling) id<=${idq}`, 2, signal)).map(fromScryfall);
+      const cs = full.length >= sample.length ? full.filter((c) => c.subtypes.includes(race) || c.keywords.some((k) => /changeling/i.test(k))) : sample;
       const tokens = dedupeTokens((await search(`t:token t:"${race}"`, 1, signal)).map(fromScryfall).filter((c) => c.types.includes('Creature') && c.subtypes.includes(race)));
       if (!tokens.length) return null; // a horde needs its 60 tokens
       // on-theme by text or by art (a generic spell with ${race}s in the picture counts too)
@@ -715,14 +718,28 @@ export interface Built {
 export function noChoices(c: Card): boolean {
   const o = c.oracle.toLowerCase().replace(/\([^)]*\)/g, '');
   if (/\{x\}/i.test(c.manaCost) || c.types.includes('Planeswalker')) return false;
+  // auras and equipment need something to attach to; mana, cards and life do nothing for a horde
+  if (c.subtypes.includes('Aura') || c.subtypes.includes('Equipment')) return false;
+  if (!hordeUseful(c)) return false;
   if (/\btarget\b(?! (player|opponent))/.test(o)) return false;
   return !/\bchoose\b|you may|search your library|\bdiscard (a|one|two|that|any)|counter target|\bcopy\b|for each mode|\bvote\b|\bscry\b|look at the top|\bexplores?\b|\bmodal\b/.test(o);
 }
 
+/** The horde has no hand, no mana and no life total that matters: a spell only helps it if it pressures the players. */
+const HORDE_GOOD = new Set(['pump', 'haste', 'extra-combat', 'burn-face', 'drain', 'army', 'tokens', 'many-tokens', 'wipe', 'edict', 'evasion', 'attack-trigger', 'deterrent', 'protect', 'engine', 'removal', 'steal', 'tapdown', 'bounce', 'vigilance']);
+export function hordeUseful(c: Card): boolean {
+  const o = c.oracle.toLowerCase();
+  if (/\badds? \{|add one mana|add (two|three) mana/.test(o) && !/creatures? you control/.test(o)) return false;
+  if (/(you|target player|each player) (gain|draw|scry|surveil)/.test(o) && !autoTags(c).some((t) => HOT[t])) return false;
+  return autoTags(c).some((t) => HORDE_GOOD.has(t)) || /each (opponent|player)|creatures you control|all creatures|whenever a creature you control/.test(o);
+}
+
 const tokenSig = (c: Card) => `${c.power}/${c.toughness} ${[...c.keywords].sort().join(',')} ${c.oracle.length > 0 ? c.oracle.slice(0, 40) : ''}`;
+/** A real race token is named for its types ("Cat", "Cat Soldier"), not a copy of a card ("Ajani's Pridemate"). */
+const genericToken = (t: Card) => t.name.split(/\s+/).every((w) => t.subtypes.includes(w));
 function dedupeTokens(ts: Card[]): Card[] {
   const m = new Map<string, Card>();
-  for (const t of ts) if (t.power != null && !m.has(tokenSig(t))) m.set(tokenSig(t), t);
+  for (const t of ts) if (t.power != null && genericToken(t) && !m.has(tokenSig(t))) m.set(tokenSig(t), t);
   return [...m.values()].slice(0, 12);
 }
 
@@ -750,12 +767,18 @@ export function buildHorde(kit: HordeKit, tier: Tier, settings: Settings): Built
   const pool = tier === 'Easy' ? sized.slice(0, Math.ceil(sized.length * 0.6)) : tier === 'Medium' ? sized : tier === 'Hard' ? sized.slice(Math.floor(sized.length * 0.25)) : sized.slice(Math.floor(sized.length * 0.45));
   // keep the original edhrec order within the size band, and every chosen color represented
   const order = (xs: Card[]) => kit.creatures.filter((c) => xs.includes(c));
-  const picks = pickBalanced(order(pool.filter((c) => !c.supertypes.includes('Legendary'))), kit.colors, 13).concat(pickBalanced(order(pool.filter((c) => c.supertypes.includes('Legendary'))), kit.colors, 2));
+  // the horde can't activate abilities or make choices: creatures that only do something when activated come last
+  const autopilot = (c: Card) => !/^\{[^}]+\}[^:]*:|\n\{[^}]+\}[^:]*:/.test(c.oracle) && !/you may/i.test(c.oracle) && num(c.power) > 0;
+  const ordered = (xs: Card[]) => [...order(xs.filter(autopilot)), ...order(xs.filter((c) => !autopilot(c)))];
+  const nonLeg = pool.filter((c) => !c.supertypes.includes('Legendary'));
+  // many members: 18 different ones, the best eight twice; few members: more copies of each
+  const distinct = nonLeg.length >= 18 ? 18 : 13;
+  const picks = pickBalanced(ordered(nonLeg), kit.colors, distinct).concat(pickBalanced(ordered(pool.filter((c) => c.supertypes.includes('Legendary'))), kit.colors, 2));
   const creatures: Built['creatures'] = [];
   let left = 26;
-  for (const p of picks) {
+  for (const [i, p] of picks.entries()) {
     if (left <= 0) break;
-    const q = p.card.supertypes.includes('Legendary') ? 1 : Math.min(left, picks.length >= 13 ? 2 : 4);
+    const q = p.card.supertypes.includes('Legendary') ? 1 : Math.min(left, distinct === 18 ? (i < 8 ? 2 : 1) : picks.length >= 13 ? 2 : 4);
     creatures.push({ card: p.card, qty: q, ...(p.swap ? { swap: p.swap } : {}) });
     left -= q;
   }
@@ -773,6 +796,11 @@ export function buildHorde(kit: HordeKit, tier: Tier, settings: Settings): Built
   for (let i = 0; sl > 0 && spells.length && i < 100; i++) {
     const x = spells[i % spells.length];
     if (x.qty < 4) (x.qty++, sl--);
+  }
+  // too few usable spells: more creatures instead, so the horde is always 100 cards
+  for (let i = 0; sl > 0 && creatures.length && i < 200; i++) {
+    const x = creatures[i % creatures.length];
+    if (!x.card.supertypes.includes('Legendary') && x.qty < 4) (x.qty++, sl--);
   }
   // tokens: try 1-3 kinds and the usual splits; closest to the target wins, fewer kinds break ties
   const ts = kit.tokens;
@@ -834,7 +862,7 @@ export function hordeLevers(b: Built, kit: HordeKit, settings: Settings): Lever[
   const score = (ps: { card: Card; qty: number }[]) => hordeScoreOf(ps, settings).score;
   const out: Lever[] = [];
   const used = new Set(b.creatures.map((x) => x.card.name));
-  const unused = kit.creatures.filter((c) => !used.has(c.name) && c.power != null);
+  const unused = kit.creatures.filter((c) => !used.has(c.name) && c.power != null && !c.supertypes.includes('Legendary') && num(c.power) > 0);
   const pw = (c: Card) => num(c.power) + 0.25 * num(c.toughness) + (hasEvasion(c) ? 2 : 0);
   // creature swaps: weakest out for the strongest unused one, and the reverse
   const nonLeg = b.creatures.filter((x) => !x.card.supertypes.includes('Legendary'));

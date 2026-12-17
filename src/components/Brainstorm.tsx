@@ -27,6 +27,7 @@ export function BrainstormView() {
   const [style, setStyle] = useState<'mix' | 'real' | 'invented'>('mix');
   const [gallery, setGallery] = useState(false);
   const [gq, setGq] = useState('');
+  const [typeColors, setTypeColors] = useState<string[]>([]);
   const [gAll, setGAll] = useState(false);
   const [cls, setCls] = useState('');
   const [log, setLog] = useState<string[]>([]);
@@ -85,6 +86,8 @@ export function BrainstormView() {
   const runClass = (text = cls) =>
     go(async (signal) => {
       setExplore(null);
+      // colors picked with the buttons count as typed ("cats" + G W = "cats gw")
+      if (typeColors.length && !parseColors(text).colors) text = `${text} ${typeColors.join('').toLowerCase()}`;
       const { colors: typed, rest } = parseColors(text);
       const ex = await exploreClass(rest || text, db, db.settings, say, signal);
       setExplore(ex);
@@ -266,10 +269,27 @@ export function BrainstormView() {
               if (cls.trim()) void runClass();
             }}
           >
-            <input className="input flex-1 min-w-[200px]" value={cls} onChange={(e) => setCls(e.target.value)} placeholder="A class, race or Pokémon type, with colors if you like: Barbarian · Boros goblins · Gardener · electric · ice" />
+            <input className="input flex-1 min-w-[200px]" value={cls} onChange={(e) => setCls(e.target.value)} placeholder="A class, race or Pokémon type: Barbarian · cats · Gardener · electric · ice" />
             <button className="btn btn-primary h-9 px-5" disabled={busy || !cls.trim()}>
-              {busy ? 'Thinking…' : 'Where does it fit?'}
+              {busy ? 'Thinking…' : typeColors.length ? `Build in ${colorName(typeColors)}` : 'Where does it fit?'}
             </button>
+            <div className="w-full flex items-center gap-1.5 flex-wrap" data-testid="type-colors">
+              <span className="label mr-1">Colors</span>
+              {COLORS.map((c) => (
+                <button
+                  type="button"
+                  key={c}
+                  onClick={() => setTypeColors((x) => (x.includes(c) ? x.filter((y) => y !== c) : [...x, c]))}
+                  className="rounded-full p-1 border-2 transition-opacity"
+                  style={{ borderColor: typeColors.includes(c) ? `var(--m${c})` : 'transparent', opacity: typeColors.includes(c) ? 1 : 0.35 }}
+                  aria-pressed={typeColors.includes(c)}
+                  aria-label={c}
+                >
+                  <ManaCost cost={`{${c}}`} size={22} />
+                </button>
+              ))}
+              <span className="text-[12px] text-mute ml-1">{typeColors.length ? `${colorName(typeColors)}: goes straight to the deck` : 'optional: leave empty to see every color mix it fits'}</span>
+            </div>
           </form>
         )}
 
@@ -507,7 +527,7 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
             ))}
           </p>
         )}
-        <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+        <div className="mt-3 flex flex-wrap gap-1.5">
           {[...idea.cards.filter((c) => idea.swaps?.[c.name]), ...idea.cards.filter((c) => !idea.swaps?.[c.name])].slice(0, 16).map((c) => (
             <a key={c.key} href={c.scryfallUri} target="_blank" rel="noreferrer" {...hoverProps(c)} className="shrink-0 relative">
               <img src={c.imageSmall} width={70} className="rounded-[4.75%/3.5%]" alt={c.name} loading="lazy" />
@@ -538,7 +558,7 @@ function HordeCard({ idea, initial, onStart }: { idea: Idea; initial: Tier; onSt
   const levers = useMemo(() => hordeLevers(built, idea.kit!, db.settings), [built, idea.kit, db.settings]);
   const boss = useMemo(() => hordeBoss(idea.kit!), [idea.kit]);
   const strip = (xs: { card: import('../lib/types').Card; qty: number; swap?: string }[]) => (
-    <div className="flex gap-1.5 overflow-x-auto pb-1 mt-1">
+    <div className="flex flex-wrap gap-1.5 mt-1">
       {xs.map((x) => (
         <a key={x.card.key} href={x.card.scryfallUri} target="_blank" rel="noreferrer" {...hoverProps(x.card)} className="shrink-0 relative">
           <img src={x.card.imageSmall} width={70} className="rounded-[4.75%/3.5%]" alt={x.card.name} loading="lazy" />

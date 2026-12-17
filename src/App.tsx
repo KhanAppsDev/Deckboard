@@ -6,7 +6,7 @@ import { UICtx, type Tab, type UI } from './lib/ui';
 import { compileFilter } from './lib/filter';
 import { GROUP_LABEL, ORDER_LABEL } from './lib/sort';
 import { Board } from './components/Board';
-import { HoverLayer, useDebounced } from './components/bits';
+import { HoverLayer, PeekLayer, useDebounced } from './components/bits';
 import { DeckEditor } from './components/DeckEditor';
 import { CustomCardEditor } from './components/CustomCardEditor';
 import { PdfImport } from './components/PdfImport';
@@ -248,6 +248,7 @@ export default function App() {
       <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} />
       <CommandMenu open={cmdOpen} onClose={() => setCmdOpen(false)} />
       <HoverLayer />
+      <PeekLayer />
       <Toaster theme="dark" position={window.innerWidth < 640 ? "bottom-center" : "bottom-right"} toastOptions={{ style: { background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)', fontFamily: 'inherit' } }} />
     </UICtx.Provider>
   );

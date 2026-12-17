@@ -99,3 +99,6 @@ body {
   /* bigger tap targets for card rows */
   .card-row { height: 30px !important; }
 }
+
+/* touch: holding a card opens Scryfall, so no browser link menu or image callout */
+a img, button img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }

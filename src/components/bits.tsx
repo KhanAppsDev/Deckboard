@@ -76,15 +76,82 @@ export const hover = {
   },
 };
 
+/* ---------- Tap to preview, hold to open in Scryfall (touch screens) ---------- */
+const peekListeners = new Set<(c: Card | null) => void>();
+export const peek = {
+  show: (c: Card) => peekListeners.forEach((l) => l(c)),
+  hide: () => peekListeners.forEach((l) => l(null)),
+};
+const HOLD_MS = 500;
+let touch: { t: number; x: number; y: number; moved: boolean } | null = null;
+let lastWasTouch = false;
+
 export function hoverProps(card: Card | undefined) {
   if (!card) return {};
-  // mouse only: on touch screens a tap opens the card panel instead
+  // mouse: hover preview. touch: a tap opens a preview, holding opens the card on Scryfall
   return {
     onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && hover.show(card, e.clientX, e.clientY),
     onPointerMove: (e: React.PointerEvent) => e.pointerType === 'mouse' && hover.move(e.clientX, e.clientY),
     onPointerLeave: () => hover.hide(),
-    onPointerDown: () => hover.hide(),
+    onPointerDown: (e: React.PointerEvent) => {
+      hover.hide();
+      lastWasTouch = e.pointerType !== 'mouse';
+    },
+    onTouchStart: (e: React.TouchEvent) => {
+      const p = e.touches[0];
+      touch = { t: Date.now(), x: p.clientX, y: p.clientY, moved: false };
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      const p = e.touches[0];
+      if (touch && Math.hypot(p.clientX - touch.x, p.clientY - touch.y) > 10) touch.moved = true;
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      const held = touch && !touch.moved && Date.now() - touch.t >= HOLD_MS;
+      touch = null;
+      if (held && card.scryfallUri) {
+        e.preventDefault(); // no click after a hold
+        window.open(card.scryfallUri, '_blank', 'noopener');
+      }
+    },
+    // no browser link menu on a long press: the hold opens Scryfall instead
+    onContextMenu: (e: React.MouseEvent) => lastWasTouch && e.preventDefault(),
+    onClickCapture: (e: React.MouseEvent) => {
+      // a tap on a Scryfall link previews the card instead of leaving the page
+      if (lastWasTouch && (e.currentTarget as HTMLElement).tagName === 'A') {
+        e.preventDefault();
+        peek.show(card);
+      }
+    },
   };
+}
+
+/** The tap preview: the card big, its text, and a way out to Scryfall. */
+export function PeekLayer() {
+  const [c, setC] = useState<Card | null>(null);
+  useEffect(() => {
+    peekListeners.add(setC);
+    return () => void peekListeners.delete(setC);
+  }, []);
+  if (!c) return null;
+  const img = showsScan(c) ? c.imageNormal ?? c.imageSmall : undefined;
+  return (
+    <div className="fixed inset-0 z-[110] bg-black/75 flex items-center justify-center p-4" onClick={() => setC(null)} role="dialog" aria-label={c.name} data-testid="peek">
+      <div className="max-w-[340px] w-full" onClick={(e) => e.stopPropagation()}>
+        {img ? <img src={img} className="w-full rounded-[4.75%/3.5%] shadow-2xl bg-raised" alt={c.name} /> : <CardFace card={c} width={320} />}
+        <div className="mt-3 flex gap-2">
+          {c.scryfallUri && (
+            <a className="btn btn-primary flex-1 justify-center" href={c.scryfallUri} target="_blank" rel="noreferrer">
+              Open in Scryfall
+            </a>
+          )}
+          <button className="btn flex-1 justify-center" onClick={() => setC(null)}>
+            Close
+          </button>
+        </div>
+        <p className="text-[11px] text-mute mt-2 text-center">Tip: hold a card to go straight to Scryfall.</p>
+      </div>
+    </div>
+  );
 }
 
 export function HoverLayer() {
@@ -121,7 +188,7 @@ export function HoverLayer() {
 export function CardTile({ card, qty, dim, onClick, width = 146 }: { card: Card; qty?: number; dim?: boolean; onClick?: () => void; width?: number }) {
   const img = showsScan(card) ? card.imageSmall : undefined;
   return (
-    <button onClick={onClick} {...hoverProps(card)} className="relative block shrink-0 transition-opacity text-left" style={{ width, opacity: dim ? 0.18 : 1 }}>
+    <button onClick={onClick ?? (() => peek.show(card))} {...hoverProps(card)} className="relative block shrink-0 transition-opacity text-left" style={{ width, opacity: dim ? 0.18 : 1 }}>
       {img ? (
         <img src={img} loading="lazy" width={width} className="rounded-[4.75%/3.5%] block bg-raised" style={{ aspectRatio: '146/204' }} alt={card.name} />
       ) : card.isCustom ? (
