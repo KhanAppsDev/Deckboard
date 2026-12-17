@@ -28,10 +28,16 @@ try {
     return (await getJson('https://api.scryfall.com/bulk-data')).data.find((x) => x.type === 'oracle_cards');
   });
   // the download link's field name: download_uri in the docs; find it by shape in case it moves
-  const link = list.download_uri ?? Object.values(list).find((v) => typeof v === 'string' && /^https:\/\/data\.scryfall\.io\/.+\.json/.test(v));
+  // Scryfall now serves bulk files as gzipped JSON lines (jsonl_download_uri); older docs say download_uri (one JSON array)
+  const link = list.jsonl_download_uri ?? list.download_uri ?? Object.values(list).find((v) => typeof v === 'string' && /^https:\/\/data\.scryfall\.io\/.+\.json/.test(v));
   console.log(`bulk entry fields: ${Object.keys(list).join(', ')}`);
   console.log(`downloading ${list.name ?? list.type}, ${list.size ? (list.size / 1e6).toFixed(0) + ' MB' : 'size unknown'}, updated ${list.updated_at}: ${link}`);
-  all = await getJson(link);
+  const r = await fetch(link, { headers: HEADERS });
+  if (!r.ok) throw new Error(`${link} → ${r.status}`);
+  let buf = Buffer.from(await r.arrayBuffer());
+  if (buf[0] === 0x1f && buf[1] === 0x8b) buf = (await import('node:zlib')).gunzipSync(buf);
+  const text = buf.toString('utf8').trim();
+  all = text.startsWith('[') ? JSON.parse(text) : text.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
   if (!Array.isArray(all)) throw new Error(`expected a list of cards, got ${Object.keys(all).slice(0, 8).join(', ')}`);
 } catch (e) {
   // Scryfall unreachable: keep last week's copy rather than failing the deploy
