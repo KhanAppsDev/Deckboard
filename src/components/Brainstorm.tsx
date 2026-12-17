@@ -5,7 +5,6 @@ import { useStore } from '../lib/store';
 import { useUI } from '../lib/ui';
 import { type Session, brainstorm, buildHorde, parseColors, CLASSES, CONCEPTS, type Theme, colorKey, colorName, COLORS, deckListFor, type Tier, exploreClass, plural, poolOf, roleWord, type ClassFit, type Goal, type Idea } from '../lib/brainstorm';
 import { ManaCost, CardTile, hoverProps } from './bits';
-import { elementsOf } from '../lib/classes';
 import { deckRole } from '../lib/analysis';
 import { ROLE_INFO } from '../lib/roles';
 import { AXIS_FULL } from '../lib/types';
@@ -231,7 +230,7 @@ export function BrainstormView() {
               if (cls.trim()) void runClass();
             }}
           >
-            <input className="input flex-1 min-w-[200px]" value={cls} onChange={(e) => setCls(e.target.value)} placeholder="A class, race or element, with colors if you like: Barbarian · Boros goblins · Gardener · electric · ice" />
+            <input className="input flex-1 min-w-[200px]" value={cls} onChange={(e) => setCls(e.target.value)} placeholder="A class, race or Pokémon type, with colors if you like: Barbarian · Boros goblins · Gardener · electric · ice" />
             <button className="btn btn-primary h-9 px-5" disabled={busy || !cls.trim()}>
               {busy ? 'Thinking…' : 'Where does it fit?'}
             </button>
@@ -371,7 +370,6 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
         <div className="flex items-baseline gap-2 flex-wrap">
           <h3 className="font-display text-xl font-semibold">{plural(idea.type)}</h3>
           {idea.from && <span className="chip text-[11px]">{idea.from}</span>}
-          <Elements list={idea.elements} />
           <ManaCost cost={pips(idea.colors)} size={16} />
           <span className="text-mute text-[12.5px]">{colorName(idea.colors)}</span>
           {idea.horde && (
@@ -493,7 +491,6 @@ function HordeCard({ idea, initial, onStart }: { idea: Idea; initial: Tier; onSt
           {h.tier} · {h.score.toFixed(2)}
         </span>
         <span className="text-mute text-[12px]">avg {h.avgPower.toFixed(1)}/{h.avgToughness.toFixed(1)} · evasive {h.evasivePower.toFixed(2)}</span>
-        <Elements list={idea.elements} />
       </div>
       <div className="flex gap-1.5 mt-2" role="group" aria-label="Difficulty">
         {(['Easy', 'Medium', 'Hard', 'Brutal'] as Tier[]).map((x) => (
@@ -556,7 +553,6 @@ function ClassRow({ f, isRace, onBrainstorm, onHorde }: { f: ClassFit; isRace: b
           <ManaCost cost={pips(f.colors)} size={16} />
           <b>{colorName(f.colors)}</b>
         </div>
-        <Elements list={elementsOf(f.cards)} />
         <div className="text-mute text-[12px]">{f.members} members{f.balance != null && f.colors.length > 1 && f.balance < 0.35 ? ' · lopsided, needs swaps' : ''}{f.taken ? ` · you have this: ${f.taken}` : ''}</div>
       </div>
       <div>

@@ -7,7 +7,7 @@
 import type { Axis, Card, DB, Deck, Settings } from './types';
 import { AXES } from './types';
 import { fromScryfall } from './scryfall';
-import { INVENTED, CLASS_EXTRA, DESIGN_LAB, ELEMENTS, elementsOf } from './classes';
+import { INVENTED, CLASS_EXTRA, DESIGN_LAB, ELEMENTS, ELEMENT_CLASS } from './classes';
 import { autoTags, deckStats, hordeDifficulty, scaledScores, TAG_BY_ID, HORDE_TIERS } from './analysis';
 
 const API = 'https://api.scryfall.com';
@@ -535,7 +535,6 @@ export async function brainstorm(
         angle,
         twist: th.twist,
         lab: th.lab,
-        elements: elementsOf(all.map((p) => p.card)),
         from: th.from,
         yours,
         why: [
@@ -586,7 +585,6 @@ export async function brainstorm(
         others: [],
         cards: [...built.creatures.map((x) => x.card), ...built.spells.map((x) => x.card)],
         horde: built.horde,
-        elements: elementsOf([...built.creatures, ...built.spells].map((x) => x.card)),
         kit,
         built,
         fit: 100 - 20 * Math.abs(built.horde.score - TIER_TARGET[tier]) + Math.min(15, cs.length) + Math.min(10, themed.length * 2) + 25 * spread(cs) - (built.horde.tier === tier ? 0 : 40),
@@ -812,7 +810,9 @@ export async function exploreClass(name: string, db: DB, settings: Settings, say
   const element = ELEMENTS.find((e) => e.name.toLowerCase() === name.trim().toLowerCase() || (e.name === 'Electric' && /^(lightning|thunder)$/i.test(name.trim())));
   const listed = words.map(asType).filter(Boolean) as string[];
   let theme: Theme;
-  if (element) theme = { name: `${element.name}-type`, types: [], extra: element.query, invented: true, re: element.re };
+  // a Pokémon type goes to its elemental mage ("electric" → Stormcaller)
+  const mage = element ? CONCEPTS.find((c) => c.name === ELEMENT_CLASS[element.name]) : undefined;
+  if (mage) theme = mage;
   else if (concept) theme = concept;
   else if (listed.length === 1 && words.length === 1) theme = classTheme(listed[0]);
   else if (listed.length) theme = { name: listed.join(' / '), types: listed, extra: listed.map((t) => `art:"${t.toLowerCase()}"`).join(' or '), invented: true };
