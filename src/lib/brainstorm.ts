@@ -287,7 +287,7 @@ export function angleOf(cards: Card[]): { label: string; share: number } | null 
   let best: { label: string; share: number } | null = null;
   for (const m of MECHANICS) {
     const n = cards.filter((c) => m.re.test(c.oracle.toLowerCase())).length;
-    const share = n / cards.length;
+    const share = (n / cards.length) * (m.label === 'tokens' ? 0.6 : 1);
     if (share >= 0.2 && (!best || share > best.share)) best = { label: m.label, share };
   }
   return best;
@@ -434,6 +434,18 @@ export async function brainstorm(
         .map((d) => angleOf(d.entries.map((e) => db.cards[e.key]).filter((c) => c && !c.types.includes('Land')))?.label)
         .filter(Boolean) as string[],
     );
+    // invented classes already offered as a next step this run: each one is suggested once
+    const bridged = new Set<string>();
+    /** The invented class this deck's own cards already lean toward most (at least 3 of them), not yet suggested this run. */
+    const bridgeFor = (cards: Card[], theme: string, angle?: string) => {
+      const ranked = INVENTED.filter((c) => c.re && c.name !== theme && !bridged.has(c.name) && !isTaken(pool, c.name, colors))
+        .map((c) => ({ c, n: cards.filter((x) => c.re!.test(x.oracle.toLowerCase())).length + (angle && ANGLE_CLASS[angle] === c.name ? 1 : 0) }))
+        .filter((x) => x.n >= 3)
+        .sort((a, b) => b.n - a.n);
+      const pick = ranked[0]?.c;
+      if (pick) bridged.add(pick.name);
+      return pick;
+    };
     const pre = (th: Theme) => {
       const ls = legendsFor(th);
       const m = members.get(th.name) ?? [];
@@ -514,8 +526,8 @@ export async function brainstorm(
       if (th.invented && !best.l.tribal) yours.push(`Rewrite ${best.l.cmd.name}'s text around the angle (${(th.angle ?? '').toLowerCase()}) and call the deck ${theme}.`);
       if (th.invented && th.art?.length) yours.push(`For art, look for: ${th.art.join(', ').replace(/-/g, ' ')}.`);
       if (!th.invented && found) {
-        const idea = INVENTED.find((c) => c.name === ANGLE_CLASS[found.label]);
-        yours.push(idea ? `Push it further into an invented class: ${found.label} ${plural(theme)} are halfway to a ${idea.name} (${idea.fantasy}).` : `Name it after its angle: ${found.label} ${plural(theme)} could be their own class.`);
+        const idea = bridgeFor(all.map((p) => p.card), theme, found.label);
+        yours.push(idea ? `Push it further into an invented class: these ${plural(theme)} already lean on ${idea.angle.charAt(0).toLowerCase() + idea.angle.slice(1)}, so they're halfway to a ${idea.name} (${idea.fantasy}).` : `Name it after its angle: ${found.label} ${plural(theme)} could be their own class.`);
       }
       return {
         type: theme,
