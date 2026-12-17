@@ -460,7 +460,6 @@ function IdeaCard({ idea, goal, onStart }: { idea: Idea; goal: Goal; onStart: ()
           </button>
           <span className="text-mute text-[11.5px]">Opens a draft list with {idea.commander ? 'the commander and ' : ''}these cards to trim and fill.</span>
         </div>
-        <span className="sr-only">{String(goal)}</span>
       </div>
     </div>
   );
