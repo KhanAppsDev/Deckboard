@@ -25,10 +25,12 @@ export async function imageFile(file: File, maxW = 680): Promise<string> {
 export function HowToPlay({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { db } = useStore();
   const hordes = db.decks.filter((d) => d.kind === 'horde' && !d.hidden);
+  const players = db.decks.filter((d) => d.kind === 'player' && !d.hidden && d.cover);
   const [big, setBig] = useState<string | null>(null);
   const items: { name: string; img: string }[] = [
     ...(db.settings.rulesCard ? [{ name: 'Horde rules', img: db.settings.rulesCard }] : []),
     ...hordes.filter((d) => d.cover).map((d) => ({ name: d.name, img: d.cover! })),
+    ...players.map((d) => ({ name: `${d.name} class`, img: d.cover! })),
   ];
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
@@ -71,7 +73,7 @@ export function CoverSection({ deck }: { deck: Deck }) {
   return (
     <section className="mt-5 rounded-md border border-line bg-bg p-4">
       <div className="flex items-center justify-between gap-2">
-        <div className="label">How to Play</div>
+        <div className="label">{deck.kind === 'player' ? 'Class card' : 'How to Play'}</div>
         {!readOnly && (
           <div className="flex gap-1.5">
             <button className="btn" onClick={() => ref.current?.click()}>{deck.cover ? 'Replace' : 'Add cover card…'}</button>
@@ -87,7 +89,7 @@ export function CoverSection({ deck }: { deck: Deck }) {
       {deck.cover ? (
         <img src={deck.cover} className="mt-3 w-full max-w-[320px] rounded-[4.75%/3.5%]" alt={`${deck.name} cover card`} />
       ) : (
-        <p className="text-mute text-[12px] mt-2">The card that says who this horde attacks and how to set it up. It shows when you hover the deck's name.</p>
+        <p className="text-mute text-[12px] mt-2">{deck.kind === 'player' ? 'Your explainer card for this class (who should play it, how it helps the team). It shows when you hover the deck\'s name.' : 'The card that says who this horde attacks and how to set it up. It shows when you hover the deck\'s name.'}</p>
       )}
     </section>
   );

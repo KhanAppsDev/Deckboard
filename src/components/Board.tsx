@@ -313,11 +313,12 @@ export function deckBackground(deck: Deck, db: DB, st: DeckStats): React.CSSProp
       const ci = new Set<string>();
       for (const c of commanders) for (const x of c.colorIdentity?.length ? c.colorIdentity : c.colors) ci.add(x);
       const cols = ['W', 'U', 'B', 'R', 'G'].filter((x) => ci.has(x));
-      if (cols.length === 0) return { background: `linear-gradient(180deg, ${mixT('var(--tC)', 22)}, ${mixT('var(--tC)', 10)})`, borderColor: mixT('var(--tC)', 40) };
-      if (cols.length === 5) return { background: `linear-gradient(160deg, ${mixT('var(--tGold)', 24)}, ${mixT('var(--tGold)', 10)})`, borderColor: mixT('var(--tGold)', 45) };
-      if (cols.length === 1) return { background: `linear-gradient(180deg, ${mixT(TINT[cols[0]], 18)}, ${mixT(TINT[cols[0]], 8)})`, borderColor: mixT(TINT[cols[0]], 38) };
+      // left to right, so both colors show at once without scrolling
+      if (cols.length === 0) return { background: `linear-gradient(90deg, ${mixT('var(--tC)', 22)}, ${mixT('var(--tC)', 10)})`, borderColor: mixT('var(--tC)', 40) };
+      if (cols.length === 5) return { background: `linear-gradient(90deg, ${mixT('var(--tGold)', 24)}, ${mixT('var(--tGold)', 10)})`, borderColor: mixT('var(--tGold)', 45) };
+      if (cols.length === 1) return { background: `linear-gradient(90deg, ${mixT(TINT[cols[0]], 18)}, ${mixT(TINT[cols[0]], 8)})`, borderColor: mixT(TINT[cols[0]], 38) };
       const stops = cols.map((c, i) => `${mixT(TINT[c], 18)} ${Math.round((i / (cols.length - 1)) * 100)}%`).join(', ');
-      return { background: `linear-gradient(160deg, ${stops})`, borderColor: mixT(TINT[cols[0]], 38) };
+      return { background: `linear-gradient(90deg, ${stops})`, borderColor: mixT(TINT[cols[0]], 38) };
     }
   }
   return deckTint(st);

@@ -184,7 +184,7 @@ export default function App() {
           {(tab === 'board' || tab === 'analysis') && (
             <div className="flex items-center gap-2 px-3 h-11 border-t border-line text-[12.5px] overflow-x-auto whitespace-nowrap">
               {!(store.readOnly && onlyParam) && <Seg value={scope} onChange={setScope} options={[['all', 'All decks'], ['player', 'Players'], ['horde', 'Horde']]} />}
-              {scope !== 'player' && (db.settings.rulesCard || db.decks.some((d) => d.kind === 'horde' && d.cover)) && (
+              {(db.settings.rulesCard || db.decks.some((d) => d.cover)) && (
                 <button className="btn h-8 md:h-7 shrink-0" onClick={() => setRulesOpen(true)}>📜 How to Play</button>
               )}
               {tab === 'board' && (

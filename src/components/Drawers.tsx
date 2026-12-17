@@ -61,7 +61,7 @@ export function DeckDrawer({ deckId, onClose }: { deckId: string | null; onClose
             </div>
           </div>
 
-          {deck.kind === 'horde' && <CoverSection deck={deck} />}
+          <CoverSection deck={deck} />
           <DeckChanges deck={deck} />
           {deck.kind === 'horde' ? (
             <section className="mt-5 rounded-md border border-line bg-bg p-4">

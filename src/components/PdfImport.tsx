@@ -5,7 +5,7 @@ import type { Card, Entry } from '../lib/types';
 import { lookupNames } from '../lib/scryfall';
 import { useStore } from '../lib/store';
 import { cardKeyFor, detectKeywords, normName, splitTypeLine } from '../lib/cardutil';
-import { bestDeck, cardImages, cardWords, matchPictures, readingOf, colorChange, swapCost, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
+import { isClassTitle, bestDeck, cardImages, cardWords, matchPictures, readingOf, colorChange, swapCost, confidence, deckCards, extractScans, groupCopies, makeReader, plan, settle, FRAME, type Plan, type Reading, type Scan } from '../lib/pdfcards';
 import { ManaCost } from './bits';
 import { snapshot } from '../lib/changes';
 
@@ -224,7 +224,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
       upsertCard(card, orig.key, target);
       n++;
     }
-    const parts = [n ? `${n} card${n === 1 ? '' : 's'} in ${deck?.name ?? 'your deck'}` : '', added ? `added ${added} new card${added === 1 ? '' : 's'}` : '', covers ? `${covers} How to Play card${covers === 1 ? '' : 's'}` : ''].filter(Boolean);
+    const parts = [n ? `${n} card${n === 1 ? '' : 's'} in ${deck?.name ?? 'your deck'}` : '', added ? `added ${added} new card${added === 1 ? '' : 's'}` : '', covers ? `${covers} cover card${covers === 1 ? '' : 's'}` : ''].filter(Boolean);
     toast.success(`Updated ${parts.join(' and ')}`, n ? { description: 'Mana costs were kept from the original cards. Open a card and choose Edit card to change one.' } : undefined);
     onClose();
   }
@@ -339,7 +339,7 @@ export function PdfImport({ open, deckId, onClose }: { open: boolean; deckId: st
                     p={p}
                     scan={scans[p.scan]}
                     cards={cards}
-                    hordes={db.decks.filter((d) => d.kind === 'horde')}
+                    hordes={db.decks.filter((d) => d.kind === (isClassTitle(p.reading.name) ? 'player' : 'horde'))}
                     onCover={(id) => update(p.scan, (x) => ({ ...x, coverDeck: id, use: !!id }))}
                     orig={byKey.get(p.match ?? '')}
                     dupe={!!p.match && (dupes.get(p.match) ?? 0) > 1}
@@ -394,7 +394,7 @@ function Row({ p, scan, cards, hordes, onCover, orig, dupe, open, toggle, onMatc
   const suggested = new Set(p.guesses.map((x) => x.key));
   const others = cards.filter((c) => !suggested.has(c.key)).sort((a, b) => a.name.localeCompare(b.name));
   const status =
-    p.kind === 'cover' ? 'Horde cover card: shows when you hover the horde deck' : p.kind === 'rules' ? 'General rules card: shows under How to Play' : p.kind === 'basic' ? 'Basic land, skipped' : p.kind === 'add' ? 'New: will be added to the deck' : p.kind === 'none' ? 'Not in this deck: pick a card, add it, or leave it out' : p.kind === 'same' ? 'Same as the original' : `Changed: ${p.changes.join(', ')}`;
+    p.kind === 'cover' ? (isClassTitle(r.name) ? 'Class card: shows when you hover the deck’s name' : 'Horde cover card: shows when you hover the horde deck') : p.kind === 'rules' ? 'General rules card: shows under How to Play' : p.kind === 'basic' ? 'Basic land, skipped' : p.kind === 'add' ? 'New: will be added to the deck' : p.kind === 'none' ? 'Not in this deck: pick a card, add it, or leave it out' : p.kind === 'same' ? 'Same as the original' : `Changed: ${p.changes.join(', ')}`;
 
   return (
     <div className="border-b border-line py-2.5" data-testid="pdf-row">
@@ -427,7 +427,7 @@ function Row({ p, scan, cards, hordes, onCover, orig, dupe, open, toggle, onMatc
             <div className="flex items-center gap-2">
               <span className="text-mute shrink-0">→</span>
               <select className="select min-w-0 flex-1" value={p.coverDeck ?? ''} onChange={(e) => onCover(e.target.value || null)} data-testid="pdf-cover">
-                <option value="">— pick a horde deck —</option>
+                <option value="">— pick a deck —</option>
                 {hordes.map((d) => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}

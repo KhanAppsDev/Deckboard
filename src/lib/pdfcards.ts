@@ -382,6 +382,13 @@ export async function makeReader(onProgress?: (msg: string) => void): Promise<Re
         else if ((lp.startsWith(lr) || lp.endsWith(lr)) && ok(extra(lp, lr))) best = proc;
       }
       const name = fixWords(best.name, knownWords);
+      // a class explainer card ("Archer Class"): text in a right-hand column, "Role — Support" along the bottom
+      if (isClassTitle(name)) {
+        const role = (await rec(cv, [0.06, 0.852, 0.8, 0.9], '7')).text.replace(/[\r\n]+/g, ' ').replace(/[^A-Za-z —-]/g, '').replace(/\s+[-–—]+\s*/, ' — ').trim();
+        const col = await rec(cv, [0.5, 0.09, 0.945, 0.85], '6');
+        const lines: { text: string; y: number; h: number }[] = (col.lines ?? []).map((l: any) => ({ text: l.text, y: l.bbox.y0, h: l.bbox.y1 - l.bbox.y0 }));
+        return { name, typeLine: role || 'Role', rules: joinLines(lines), flavor: '', credit: { raw: '' }, frame: null };
+      }
       const ty = await rec(cv, FRAME.type, '7');
       const typeLine = cleanType(ty.text, knownTypes);
 
@@ -769,7 +776,11 @@ export function fit(r: Reading, c: Card): Guess {
 const splitTypes = (tl: string) => tl.split(/\s+[—-]\s+/)[0].split(' ').filter((w) => ['Artifact', 'Creature', 'Enchantment', 'Instant', 'Sorcery', 'Land', 'Planeswalker', 'Battle'].includes(w));
 
 /** "How to Play" cards: a horde's cover ("Horde: Swarming Chaos") or the general rules card ("Horde MtG"). */
+/** "Archer Class": the explainer card for a player deck's class. */
+export const isClassTitle = (name: string) => /class\s*$/i.test(name.trim()) && name.trim().split(/\s+/).length <= 4;
+
 export function coverKind(r: Reading): 'cover' | 'rules' | null {
+  if (isClassTitle(r.name)) return 'cover';
   if (!/how\s*to\s*play/i.test(r.typeLine + ' ' + r.name)) return null;
   // the general card is just "Horde MtG"; a horde's own cover is "Horde: <its name>"
   return /^horde\s*:?\s*(mtg)?\s*$/i.test(r.name) || !/^horde\b/i.test(r.name) ? 'rules' : 'cover';
@@ -780,6 +791,19 @@ export function coverFit(r: Reading, decks: Deck[], db: DB): { id: string; score
   const text = (r.name + ' ' + r.rules + ' ' + r.flavor).toLowerCase();
   const words = new Set(text.match(/[a-z]+/g) ?? []);
   const sing = (w: string) => w.replace(/ies$/, 'y').replace(/(?<=[^s])s$/, '');
+  if (isClassTitle(r.name)) {
+    // a class card goes on the player deck of that class: by name ("Archer Class" → Archer), else by what the text talks about
+    const cls = sing(r.name.trim().replace(/\s*class\s*$/i, '').toLowerCase());
+    return decks
+      .filter((d) => d.kind === 'player')
+      .map((d) => {
+        const n = sing(d.name.toLowerCase().replace(/\s*\(.*\)$/, '').trim());
+        let s = n === cls ? 10 : 0;
+        for (const w of words) if (n.length >= 4 && (w === n || sing(w) === n || (n.length >= 6 && w.startsWith(n)))) s += 2;
+        return { id: d.id, score: s };
+      })
+      .sort((a, b) => b.score - a.score);
+  }
   return decks
     .filter((d) => d.kind === 'horde')
     .map((d) => {
